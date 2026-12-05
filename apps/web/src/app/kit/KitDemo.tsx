@@ -8,6 +8,7 @@ import {
   Card,
   Checklist,
   EmptyState,
+  LinkList,
   Field,
   MoneyInput,
   Notice,
@@ -15,10 +16,12 @@ import {
   PageHeader,
   PickList,
   PillGroup,
+  ReadoutBar,
   ReorderList,
   Rows,
   Select,
   Sheet,
+  StatusChip,
   StickyReadout,
   TextArea,
   TextInput,
@@ -204,6 +207,37 @@ export function KitDemo() {
         />
       </Card>
 
+      <Card title="Status chips">
+        <div className="bb-demo__row">
+          <StatusChip>Draft</StatusChip>
+          <StatusChip tone="info">Sent</StatusChip>
+          <StatusChip tone="good">Approved</StatusChip>
+          <StatusChip tone="warn">Expired</StatusChip>
+          <StatusChip tone="danger">Declined</StatusChip>
+        </div>
+      </Card>
+
+      <Card title="Link list">
+        <LinkList
+          label="Quotes"
+          items={[
+            {
+              id: "1",
+              href: "/kit",
+              label: "Walnut dining table",
+              detail: "Maple Street Dental",
+              aside: (
+                <>
+                  <StatusChip>Draft</StatusChip>
+                  <span>$615.20</span>
+                </>
+              ),
+            },
+            { id: "2", href: "/kit", label: "Hall bench" },
+          ]}
+        />
+      </Card>
+
       <Card title="Numbers" dark>
         <div className="bb-demo">
           <BigNumber label="Your shop rate" value="$71.04" note="an hour" />
@@ -276,6 +310,19 @@ export function KitDemo() {
           Add cost
         </Button>
       </Sheet>
+
+      <ReadoutBar
+        label="Your price"
+        valueLabel="Price"
+        value="$615.20"
+        details={[
+          { label: "Cost", value: "$430.64" },
+          { label: "Profit", value: "$184.56" },
+        ]}
+      >
+        <span className="bb-bar__status">Saved</span>
+        <Button variant="secondary">Show the math</Button>
+      </ReadoutBar>
     </main>
   );
 }

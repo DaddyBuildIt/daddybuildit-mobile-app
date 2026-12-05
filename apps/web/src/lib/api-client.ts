@@ -11,8 +11,12 @@ export interface ApiFailure {
   fields?: Record<string, string>;
 }
 
+/** Anything else the API sent next to `error` (a 409 about a price carries the server's numbers). */
+export type ApiFailureBody = { error?: ApiFailure } & Record<string, unknown>;
+
 export type ApiResult<T> =
-  { ok: true; status: number; data: T } | { ok: false; status: number; error: ApiFailure };
+  | { ok: true; status: number; data: T }
+  | { ok: false; status: number; error: ApiFailure; body?: ApiFailureBody };
 
 const OFFLINE: ApiFailure = {
   code: "offline",
@@ -55,6 +59,7 @@ async function call<T>(
       error && typeof error.message === "string"
         ? error
         : { code: "server_error", message: "Something went wrong. Try again in a moment." },
+    body: data && typeof data === "object" ? (data as ApiFailureBody) : undefined,
   };
 }
 

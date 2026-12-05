@@ -33,6 +33,8 @@ describe("recordEvent", () => {
       "job_type_created",
       "job_type_archived",
       "customer_created",
+      "quote_created",
+      "quote_deleted",
     ]);
   });
 

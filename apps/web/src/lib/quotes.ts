@@ -1,0 +1,127 @@
+import type { QuoteInput, QuoteResult } from "@benchbook/engine";
+
+/**
+ * Quotes: the shapes the API sends, the limits and the plain wording shared
+ * by the screens and the server. No money math here.
+ */
+
+export const QUOTE_STATUSES = [
+  "draft",
+  "sent",
+  "approved",
+  "declined",
+  "expired",
+  "cancelled",
+] as const;
+export type QuoteStatus = (typeof QUOTE_STATUSES)[number];
+
+export const STATUS_LABEL: Record<QuoteStatus, string> = {
+  draft: "Draft",
+  sent: "Sent",
+  approved: "Approved",
+  declined: "Declined",
+  expired: "Expired",
+  cancelled: "Cancelled",
+};
+
+export const QUOTE_LIMITS = {
+  title: 200,
+  name: 200,
+  stage: 40,
+  unit: 30,
+  materials: 100,
+  labour: 60,
+  extras: 50,
+  customerLines: 50,
+  /** Minutes on one labour line (the engine allows more; this is about 19 years of work). */
+  minutes: 10_000_000,
+  quantity: 1_000_000,
+  wastePercent: 999,
+} as const;
+
+/** One line of "what you get", as the maker wrote it. Never a price or a cost. */
+export interface CustomerLine {
+  description: string;
+  quantity: number | null;
+  unit: string | null;
+}
+
+/** What the customer will see. Exactly these five keys, nothing else. */
+export interface CustomerCopy {
+  shopName: string;
+  title: string;
+  lines: CustomerLine[];
+  totalCents: number;
+  depositCents: number;
+}
+
+export interface QuoteListItem {
+  id: string;
+  title: string;
+  status: QuoteStatus;
+  customerName: string | null;
+  priceCents: number;
+  depositCents: number;
+  versionNo: number;
+  updatedAt: string;
+}
+
+export interface QuoteKind {
+  id: string;
+  name: string;
+  stages: string[];
+  stageMultipliers: Record<string, number>;
+}
+
+export interface QuoteVersionView {
+  id: string;
+  versionNo: number;
+  /** True while the version has not been sent: the only one that can change. */
+  isDraft: boolean;
+  sentAt: string | null;
+  engineVersion: string;
+  input: QuoteInput;
+  result: QuoteResult;
+  customerLines: CustomerLine[];
+  createdAt: string;
+}
+
+export interface EarlierVersion {
+  versionNo: number;
+  priceCents: number;
+  depositCents: number;
+  sentAt: string | null;
+  createdAt: string;
+}
+
+export interface QuoteDetail {
+  id: string;
+  title: string;
+  status: QuoteStatus;
+  customer: { id: string; name: string } | null;
+  jobType: QuoteKind | null;
+  createdAt: string;
+  updatedAt: string;
+  version: QuoteVersionView;
+  earlierVersions: EarlierVersion[];
+  /** The shop's current rate: what the draft would be priced at now. Null when none is set. */
+  shopRateCents: number | null;
+}
+
+/** What a 409 "the price changed" carries, so the screen can refresh. */
+export interface PriceNumbers {
+  shopRateCents: number;
+  priceCents: number;
+  depositCents: number;
+  costCents: number;
+  profitCents: number;
+}
+
+/** "2 h 30 min", "45 min", "3 h", "0 min". Whole minutes in, never decimal hours. */
+export function formatMinutes(total: number): string {
+  const minutes = Math.max(0, Math.round(total));
+  const h = Math.floor(minutes / 60);
+  const m = minutes % 60;
+  if (h === 0) return `${m} min`;
+  return m === 0 ? `${h} h` : `${h} h ${m} min`;
+}

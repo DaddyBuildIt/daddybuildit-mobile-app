@@ -158,3 +158,48 @@ main:focus {
 .bb-break {
   overflow-wrap: anywhere;
 }
+
+/* Two boxes side by side, wrapping onto two lines when there is no room (320px wide, big text). */
+.bb-two {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+  gap: var(--space-3);
+}
+.bb-two > * {
+  min-width: 0;
+}
+
+/* Lines of a quote: a summary on the left, the amount on the right, then buttons. */
+.bb-items {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.bb-items > li {
+  display: grid;
+  gap: var(--space-2);
+  padding: var(--space-3);
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  min-width: 0;
+}
+.bb-item__head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+}
+.bb-item__amount {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bb-item__detail {
+  font-size: 0.9rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
