@@ -391,7 +391,7 @@ Trigger functions (`touch_updated_at`, `stamp_user`, `check_time_zone`,
 `rate_settings_before_insert`, `quote_versions_before_insert`,
 `quote_versions_frozen`, `quote_lines_frozen`, `require_sent_version`,
 `public_quotes_check`, `time_entries_guard`, `audit_row`,
-`share_links_start_unopened`) are executable by
+`share_links_start_unopened`, `public_quotes_frozen`, `share_links_guard`) are executable by
 no application role; triggers fire without that privilege.
 
 ## Rules the database enforces
@@ -408,6 +408,8 @@ These hold for every role, whatever the app does.
 | A link can never point at the version of a dropped change.                                                                                                                                                                                                                                                                                                                                                    | trigger `share_links_not_dropped`                                    | `BB005`                                                             |
 | A job's version changes only to the version of its own approved change that started from the version it had; a job with an open change cannot be closed or cancelled.                                                                                                                                                                                                                                         | trigger `jobs_change_guard`                                          | `BB007`                                                             |
 | The customer's copy can only point at a sent version and must equal its fingerprint, price (`total_cents`) and deposit.                                                                                                                                                                                                                                                                                       | trigger `public_quotes_check`                                        | `BB002`, `BB003`                                                    |
+| The customer's copy can never be updated or deleted once written, except with the whole shop.                                                                                                                                                                                                                                                                                                                 | trigger `public_quotes_frozen`                                       | `BB001`                                                             |
+| A link that was turned off stays off (`revoked_at` never changes once set), and a link never ends later than it did (`expires_at` only moves sooner).                                                                                                                                                                                                                                                         | trigger `share_links_guard`                                          | `BB008`                                                             |
 | Time entries are never deleted. The only update is setting `replaced_by_id`, once, to another entry on the same job; `replaced_at` is then set by the database.                                                                                                                                                                                                                                               | trigger `time_entries_guard` (+ grants)                              | `BB004` (`42501` for `bb_app`: no grant)                            |
 | One time entry per phone-made `client_id` per shop.                                                                                                                                                                                                                                                                                                                                                           | unique `(org_id, client_id)`                                         | `23505`                                                             |
 | A row can only point at rows of its own shop.                                                                                                                                                                                                                                                                                                                                                                 | composite foreign keys with `org_id`                                 | `23503`                                                             |
@@ -446,13 +448,13 @@ and `WITH CHECK`.
 | memberships      | SELECT                                                                                                            | member_select (select)                            |
 | organizations    | SELECT; UPDATE (default_deposit_percent, default_margin_percent, name, payment_link, quote_valid_days, time_zone) | member_select (select), owner_update (update)     |
 | privacy_requests | INSERT, SELECT, UPDATE                                                                                            | member_rows (all)                                 |
-| public_quotes    | DELETE, INSERT, SELECT                                                                                            | member_rows (all)                                 |
+| public_quotes    | INSERT, SELECT                                                                                                    | member_rows (all)                                 |
 | quote_lines      | DELETE, INSERT, SELECT, UPDATE                                                                                    | member_rows (all)                                 |
 | quote_versions   | DELETE, INSERT, SELECT, UPDATE                                                                                    | member_rows (all)                                 |
 | quotes           | DELETE, INSERT, SELECT, UPDATE                                                                                    | member_rows (all)                                 |
 | rate_settings    | INSERT, SELECT; UPDATE (is_current)                                                                               | member_rows (all)                                 |
 | sessions         |                                                                                                                   |                                                   |
-| share_links      | INSERT, SELECT; UPDATE (expires_at, revoked_at)                                                                   | member_rows (all)                                 |
+| share_links      | INSERT, SELECT; UPDATE (revoked_at)                                                                               | member_rows (all)                                 |
 | subscriptions    | SELECT                                                                                                            | member_rows (all)                                 |
 | suggestion_jobs  | INSERT, SELECT                                                                                                    | member_rows (all)                                 |
 | suggestions      | INSERT, SELECT; UPDATE (accepted_multiplier, decided_at, status)                                                  | member_rows (all)                                 |
@@ -1076,8 +1078,8 @@ A private link to one sent quote version. Only the SHA-256 of the long random to
 | org_id           | uuid                                     | no   | The shop. Personal data: no.                                                                                                          |
 | quote_version_id | uuid                                     | no   | The sent version the link shows. Personal data: no.                                                                                   |
 | token_hash       | text                                     | no   | SHA-256 (hex) of the random token in the link. The token itself is never stored. Personal data: no.                                   |
-| expires_at       | timestamp with time zone                 | no   | When the link stops working. Personal data: no.                                                                                       |
-| revoked_at       | timestamp with time zone                 | yes  | When the maker turned the link off, if they did. Personal data: no.                                                                   |
+| expires_at       | timestamp with time zone                 | no   | When the link stops working. It can only ever move sooner, never later. Personal data: no.                                            |
+| revoked_at       | timestamp with time zone                 | yes  | When the maker turned the link off, if they did. Once set it never changes, so a turned-off link stays off. Personal data: no.        |
 | created_at       | timestamp with time zone (default now()) | no   | When the link was made. Personal data: no.                                                                                            |
 | created_by       | uuid                                     | yes  | Who made it (set by the database to the signed-in user). Personal data: no.                                                           |
 | first_opened_at  | timestamp with time zone                 | yes  | When the customer first opened the link (set by the database when the customer's page reads it). Empty until then. Personal data: no. |
@@ -1100,9 +1102,14 @@ Checks:
 
 Since 0008 the three opened columns are written only by `app.public_quote_by_token_hash`: `bb_app` has no update on them, the trigger `share_links_start_unopened` resets them on every insert, and the audit log skips a change that touches only them.
 
+Since 0010 the trigger `share_links_guard` keeps, for every role, a link that
+was turned off off (`revoked_at` never changes once set) and a link's end from
+moving later (`expires_at` may only move sooner), SQLSTATE `BB008`. `bb_app`
+may update `revoked_at` only; no route changes `expires_at`.
+
 ### public_quotes
 
-The cleaned copy of a sent version that the customer may see. Never holds costs, hours, margin or the customer list. Personal data: yes (the reason for a change to a job, in the maker's words).
+The cleaned copy of a sent version that the customer may see. Never holds costs, hours, margin or the customer list. Never changed or deleted once written, except with the whole shop. Personal data: yes (the reason for a change to a job, in the maker's words).
 
 | Column              | Type                                     | Null | What it holds                                                                                                                                        |
 | ------------------- | ---------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1141,6 +1148,11 @@ Checks:
 - `CHECK (((length(btrim(change_reason)) >= 1) AND (length(btrim(change_reason)) <= 1000)))`
 - `CHECK ((earlier_total_cents >= 0))`
 - `CHECK (((change_reason IS NULL) = (earlier_total_cents IS NULL)))`
+
+Since 0010 the trigger `public_quotes_frozen` refuses every update and delete
+of a copy, for every role (SQLSTATE `BB001`), except the delete that comes from
+deleting the whole shop. `bb_app` may only read and insert: sending writes the
+copy once, in the same transaction that freezes the version.
 
 ### subscriptions
 

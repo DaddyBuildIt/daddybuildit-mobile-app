@@ -1,5 +1,12 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { demoFingerprint, withUser, type Db, type DbConnection, type DemoSeed } from "../src/index";
+import {
+  demoFingerprint,
+  sha256Hex,
+  withUser,
+  type Db,
+  type DbConnection,
+  type DemoSeed,
+} from "../src/index";
 import { attempt, count, one, rolledBack, seededDb } from "./helpers";
 
 /** What can never change: sent quote versions with their lines, and logged time. */
@@ -272,5 +279,183 @@ describe("time entries", () => {
         expect(r.logged_by).toBe(seed.shopA.memberId);
       }),
     );
+  });
+});
+
+describe("the customer's copy of a sent version (migration 0010)", () => {
+  const copyChanges = (versionId: string): [string, unknown[]][] => [
+    [
+      "update app.public_quotes set quote_title = 'Changed' where quote_version_id = $1",
+      [versionId],
+    ],
+    [
+      `update app.public_quotes set lines = '[{"description": "Other wording"}]'::jsonb
+        where quote_version_id = $1`,
+      [versionId],
+    ],
+    [
+      "update app.public_quotes set consent_wording = 'Other' where quote_version_id = $1",
+      [versionId],
+    ],
+    ["delete from app.public_quotes where quote_version_id = $1", [versionId]],
+  ];
+
+  it("the shop can neither change nor delete it (no privilege)", async () => {
+    for (const [sql, params] of copyChanges(seed.shopA.sent.versionId)) {
+      await rolledBack(db, (tx) =>
+        asOwnerA(tx, async (as) => {
+          const r = await attempt(as, sql, params);
+          expect(r.ok, sql).toBe(false);
+          if (!r.ok) expect(r.code, `${sql}: ${r.message}`).toBe("42501");
+        }),
+      );
+    }
+    for (const what of ["update", "delete", "truncate"]) {
+      const r = await one<{ ok: boolean }>(
+        db,
+        "select has_table_privilege('bb_app', 'app.public_quotes', $1) as ok",
+        [what],
+      );
+      expect(r.ok, what).toBe(false);
+    }
+  });
+
+  it("cannot be deleted and written again with other lines and wording", async () => {
+    await rolledBack(db, (tx) =>
+      asOwnerA(tx, async (as) => {
+        const gone = await attempt(
+          as,
+          "delete from app.public_quotes where quote_version_id = $1",
+          [seed.shopA.sent.versionId],
+        );
+        expect(gone.ok).toBe(false);
+        // The copy is still there, so a second one for the same version is refused.
+        const again = await attempt(
+          as,
+          `insert into app.public_quotes (org_id, quote_version_id, shop_name, quote_title, lines,
+             total_cents, deposit_cents, consent_wording, fingerprint)
+           select org_id, quote_version_id, shop_name, 'Other title',
+                  '[{"description": "Other wording"}]'::jsonb, total_cents, deposit_cents,
+                  'Other wording', fingerprint
+             from app.public_quotes where quote_version_id = $1`,
+          [seed.shopA.sent.versionId],
+        );
+        expect(!again.ok && again.code).toBe("23505");
+      }),
+    );
+  });
+
+  it("cannot be changed or deleted even by the table owner or a superuser", async () => {
+    for (const role of ["bb_owner", null]) {
+      for (const [sql, params] of copyChanges(seed.shopA.sent.versionId)) {
+        await rolledBack(db, async (tx) => {
+          if (role) await tx.exec(`set local role ${role}`);
+          const r = await attempt(tx, sql, params);
+          expect(r.ok, `${String(role)}: ${sql}`).toBe(false);
+          if (!r.ok) expect(r.code, `${sql}: ${r.message}`).toBe("BB001");
+        });
+      }
+    }
+  });
+
+  it("goes only with its whole shop", async () => {
+    await rolledBack(db, async (tx) => {
+      await withUser(tx, seed.shopA.ownerId, (as) =>
+        as.query("select app.delete_shop($1)", [seed.shopA.orgId]),
+      );
+      expect(
+        await count(tx, "select count(*) as n from app.public_quotes where org_id = $1", [
+          seed.shopA.orgId,
+        ]),
+      ).toBe(0);
+      expect(
+        await count(tx, "select count(*) as n from app.public_quotes where org_id = $1", [
+          seed.shopB.orgId,
+        ]),
+      ).toBeGreaterThan(0);
+    });
+  });
+});
+
+describe("a link to a sent version (migration 0010)", () => {
+  const byToken = "where token_hash = encode(sha256(convert_to($1, 'UTF8')), 'hex')";
+
+  it("once turned off, stays off, for every role", async () => {
+    const token = seed.shopA.sent.revokedToken;
+    await rolledBack(db, (tx) =>
+      asOwnerA(tx, async (as) => {
+        const r = await attempt(as, `update app.share_links set revoked_at = null ${byToken}`, [
+          token,
+        ]);
+        expect(!r.ok && r.code).toBe("BB008");
+      }),
+    );
+    for (const role of ["bb_owner", null]) {
+      for (const set of ["revoked_at = null", "revoked_at = revoked_at + interval '1 day'"]) {
+        await rolledBack(db, async (tx) => {
+          if (role) await tx.exec(`set local role ${role}`);
+          const r = await attempt(tx, `update app.share_links set ${set} ${byToken}`, [token]);
+          expect(!r.ok && r.code, `${String(role)}: ${set}`).toBe("BB008");
+        });
+      }
+    }
+  });
+
+  it("never ends later than it was made to; the shop cannot move its end at all", async () => {
+    const token = seed.shopA.sent.token;
+    await rolledBack(db, (tx) =>
+      asOwnerA(tx, async (as) => {
+        for (const set of [
+          "expires_at = expires_at + interval '30 days'",
+          "expires_at = expires_at - interval '1 day'",
+        ]) {
+          const r = await attempt(as, `update app.share_links set ${set} ${byToken}`, [token]);
+          expect(!r.ok && r.code, set).toBe("42501");
+        }
+      }),
+    );
+    for (const role of ["bb_owner", null]) {
+      await rolledBack(db, async (tx) => {
+        if (role) await tx.exec(`set local role ${role}`);
+        const later = await attempt(
+          tx,
+          `update app.share_links set expires_at = expires_at + interval '1 second' ${byToken}`,
+          [token],
+        );
+        expect(!later.ok && later.code, String(role)).toBe("BB008");
+        // Ending sooner is allowed (the browser tests age a link this way).
+        const sooner = await attempt(
+          tx,
+          `update app.share_links set expires_at = now() - interval '1 minute' ${byToken}`,
+          [token],
+        );
+        expect(sooner.ok && sooner.rowCount, String(role)).toBe(1);
+      });
+    }
+  });
+
+  it("can still be turned off by the shop, and opened by the customer's page", async () => {
+    await rolledBack(db, async (tx) => {
+      await tx.exec("set local role bb_public");
+      const read = await tx.query("select * from app.public_quote_by_token_hash($1)", [
+        sha256Hex(seed.shopA.sent.token),
+      ]);
+      expect(read.rowCount).toBe(1);
+      await tx.exec("reset role");
+      const opened = await one<{ times_opened: number }>(
+        tx,
+        `select times_opened from app.share_links ${byToken}`,
+        [seed.shopA.sent.token],
+      );
+      expect(opened.times_opened).toBeGreaterThan(0);
+      await asOwnerA(tx, async (as) => {
+        const off = await attempt(
+          as,
+          `update app.share_links set revoked_at = now() ${byToken} and revoked_at is null`,
+          [seed.shopA.sent.token],
+        );
+        expect(off.ok && off.rowCount).toBe(1);
+      });
+    });
   });
 });

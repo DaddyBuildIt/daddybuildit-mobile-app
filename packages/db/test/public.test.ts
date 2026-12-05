@@ -111,13 +111,26 @@ describe("reading a quote by its link", () => {
         );
         expect(r.ok).toBe(false);
       });
+      // Since 0010 no role may change a copy at all (BB001), so the lines check is
+      // shown on a new copy written by the database owner: it refuses the hours field.
       const r = await attempt(
         tx,
         "update app.public_quotes set lines = $2::jsonb where org_id = $1",
         [seed.shopA.orgId, JSON.stringify([{ description: "Bookcase", minutes: 600 }])],
       );
       expect(r.ok).toBe(false);
-      if (!r.ok) expect(r.code).toBe("23514");
+      if (!r.ok) expect(r.code).toBe("BB001");
+      const made = await attempt(
+        tx,
+        `insert into app.public_quotes (org_id, quote_version_id, shop_name, quote_title, lines,
+           total_cents, deposit_cents, consent_wording, fingerprint)
+         select org_id, quote_version_id, shop_name, quote_title, $2::jsonb, total_cents,
+                deposit_cents, consent_wording, fingerprint
+           from app.public_quotes where quote_version_id = $1`,
+        [seed.shopA.sent.versionId, JSON.stringify([{ description: "Bookcase", minutes: 600 }])],
+      );
+      expect(made.ok).toBe(false);
+      if (!made.ok) expect(made.code).toBe("23514");
     });
   });
 
