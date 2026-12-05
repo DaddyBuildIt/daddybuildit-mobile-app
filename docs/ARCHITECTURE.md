@@ -191,6 +191,8 @@ The math lives in `packages/engine`: `insights.ts` (closed jobs), `insights-quot
 
 The server reads rows in `apps/web/src/server/numbers/`, inside the signed-in shop's own transaction, so row security keeps one shop's numbers from another's. `GET /api/v1/numbers?period=90d|year|all` sends the four sections. The screen is `/app/more/numbers`, reached from More and Today. Screens only compare numbers the engine gave and name them. The choices are in `docs/DECISIONS.md`.
 
+Slice 13b, first half, puts the numbers where the work happens, still read only with no migration: a "This week" strip on Today (`GET /api/v1/numbers/today`, `computeThisWeek` in `insights-today.ts`), a list of quotes to follow up (`computeFollowUps`, sent more than 5 whole days ago with no answer) under "How quotes end", a customer's history (`/app/more/customers/[id]`, `GET /api/v1/customers/[id]/history`, `computeCustomerHistory` in `insights-customer.ts`) and a separate line for the money still to come on jobs that are done but not closed out (`computeWorkBooked`).
+
 ## What waits for the owner
 
 A separate repository, hosting, a hosted database, a real email sender, a web

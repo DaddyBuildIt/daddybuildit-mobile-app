@@ -241,12 +241,15 @@ describe("GET /api/v1/numbers", () => {
       medianDaysToYes: null,
       byKind: [],
     });
+    expect(n.followUps).toEqual({ count: 0, valueCents: 0, quotes: [] });
     expect(n.workBooked).toEqual({
       bookedMinutes: 0,
       bookedHours: 0,
       paceHoursPerWeek: 0,
       weeksBooked: null,
       moneyToComeCents: 0,
+      finishedJobs: 0,
+      finishedMoneyToComeCents: 0,
     });
     expect(n.shopRateCheck).toEqual({ state: "no_rate" });
   });
@@ -428,6 +431,8 @@ describe("GET /api/v1/numbers", () => {
         paceHoursPerWeek: 3.15,
         weeksBooked: 1.7,
         moneyToComeCents: 30_760,
+        finishedJobs: 0,
+        finishedMoneyToComeCents: 0,
       });
     });
 

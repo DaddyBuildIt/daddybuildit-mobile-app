@@ -13,7 +13,11 @@ const QUOTED_MINUTES = (resultColumn: string) =>
   `coalesce((select sum((e->>'minutes')::numeric)
                from jsonb_array_elements(coalesce(${resultColumn}->'labourByStage', '[]'::jsonb)) e), 0)::bigint`;
 
-export async function readBookedJobs(tx: Db, shopId: string): Promise<BookedJob[]> {
+export async function readBookedJobs(
+  tx: Db,
+  shopId: string,
+  statuses: readonly ("open" | "in_progress" | "done")[] = ["open", "in_progress"],
+): Promise<BookedJob[]> {
   const r = await tx.query<{
     quoted: string;
     logged: string;
@@ -29,9 +33,9 @@ export async function readBookedJobs(tx: Db, shopId: string): Promise<BookedJob[
               as deposit_received_cents
        from app.jobs j
        join app.quote_versions v on v.org_id = j.org_id and v.id = j.quote_version_id
-      where j.org_id = $1 and j.status in ('open', 'in_progress')
+      where j.org_id = $1 and j.status = any($2::text[])
       order by j.created_at, j.id`,
-    [shopId],
+    [shopId, [...statuses]],
   );
   return r.rows.map((j) => ({
     quotedMinutes: Number(j.quoted),
@@ -80,4 +84,16 @@ export async function readWeeklyMinutes(tx: Db, shopId: string, weeks: number): 
   for (const row of r.rows)
     if (row.week >= 0 && row.week < weeks) out[row.week] = Number(row.minutes);
   return out;
+}
+
+/**
+ * Jobs that are done but not closed out yet, the one finished longest ago first
+ * (its status last changed then), so the first is the one to close out first.
+ */
+export async function readFinishedJobIds(tx: Db, shopId: string): Promise<string[]> {
+  const r = await tx.query<{ id: string }>(
+    "select id from app.jobs where org_id = $1 and status = 'done' order by updated_at, id",
+    [shopId],
+  );
+  return r.rows.map((j) => j.id);
 }

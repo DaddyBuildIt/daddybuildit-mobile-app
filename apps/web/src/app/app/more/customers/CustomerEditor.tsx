@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Button, ButtonRow, Notice, Sheet, TextArea, TextInput } from "@/ui";
+import { Button, ButtonLink, ButtonRow, Notice, Sheet, TextArea, TextInput } from "@/ui";
 import { apiDelete, apiPatch, apiPost } from "@/lib/api-client";
 import { CUSTOMER_LIMITS, type CustomerView } from "@/lib/customers";
 import { useIdempotencyKey } from "@/lib/use-idempotency-key";
@@ -118,6 +118,12 @@ export function CustomerEditor({
           {customer ? "Save changes" : "Add this customer"}
         </Button>
       </form>
+
+      {customer ? (
+        <ButtonLink variant="secondary" block href={`/app/more/customers/${customer.id}`}>
+          See their history
+        </ButtonLink>
+      ) : null}
 
       {customer && !confirming ? (
         <Button variant="secondary" block onClick={() => setConfirming(true)}>

@@ -10,13 +10,14 @@ import {
 import type { NumbersView, Period, ShopRateCheckView } from "@/lib/numbers";
 import { getShopRate } from "@/server/shop-rate";
 import { readApprovedMinutes, readBookedJobs, readWeeklyMinutes } from "./booked";
+import { followUpsFor } from "./today";
 import { readClosedJobs } from "./closed-jobs";
 import { readQuotes } from "./quotes";
 
 /**
  * Shop numbers: the answers a shop's own records give. Read only. Every
  * figure is worked by the engine (`computeClosedJobInsights`, `computeQuoteOutcomes`,
- * `computeWorkBooked`, `computeShopRateCheck`) from rows read inside the caller's
+ * `computeWorkBooked`, `computeShopRateCheck`, `computeFollowUps`) from rows read inside the caller's
  * transaction, so row security keeps one shop's numbers from another.
  */
 
@@ -44,6 +45,7 @@ export async function shopNumbers(
   const weekly = await readWeeklyMinutes(tx, shop.id, RATE_CHECK_WEEKS);
   const workBooked = computeWorkBooked({
     jobs: await readBookedJobs(tx, shop.id),
+    finishedJobs: await readBookedJobs(tx, shop.id, ["done"]),
     approvedQuotesMinutes: await readApprovedMinutes(tx, shop.id),
     recentWeeklyMinutes: weekly.slice(0, PACE_WEEKS),
   });
@@ -63,6 +65,7 @@ export async function shopNumbers(
     closedJobs,
     quotes,
     workBooked,
+    followUps: await followUpsFor(tx, shop.id),
     shopRateCheck,
     weeks: { pace: PACE_WEEKS, rateCheck: RATE_CHECK_WEEKS },
   };

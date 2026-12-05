@@ -526,10 +526,24 @@ Rules that must hold:
 
 - `closedJobs` is read from the stored close-out snapshots (`readSnapshot`), with the month a job was closed in worked out in the shop's time zone: jobs, price, cost, hours, what an hour paid, hours against quoted, and the same by kind of work (ranked, marked above or below the shop rate), by stage (with the stage that ran over most) and by month.
 - `quotes` counts waiting, won, lost and cancelled, the win rate, the middle days to a yes, and the value waiting, in total and by kind of work.
-- `workBooked` is hours still booked, the pace over the last 4 weeks, weeks booked and money still to come.
+- `workBooked` is hours still booked, the pace over the last 4 weeks, weeks booked and money still to come on open and in-progress jobs. `finishedJobs` and `finishedMoneyToComeCents` are jobs that are done but not closed out, price less any deposit marked received, never below zero per job; the screen shows them as their own line, "Finished, waiting to be closed out", and they add no booked hours.
+- `followUps` is `{ count, valueCents, quotes }`: quotes still waiting whose newest sent version was sent more than 5 whole days ago (`FOLLOW_UP_AFTER_DAYS`), oldest first, each with its title, customer name, price and `daysWaiting`. It is always as of now, whatever the period. The screen lists it under "How quotes end", each row linked to its quote.
 - `shopRateCheck` is `no_rate`, `not_enough` (fewer than 4 of the last 8 weeks have time) or `ok` with the paid hours a week assumed and logged and the rate at the logged hours. It never changes the stored rate.
 
-`period` limits closed jobs and finished quotes only; a quote still waiting, work booked and the rate check always look at now. The queries are in `src/server/numbers/`, the shapes and wording in `src/lib/numbers.ts`, the screen in `src/app/app/more/numbers/`. The route tests are `tests/unit/server/numbers.test.ts` and the phone tests are `tests/e2e/numbers.spec.ts`. The math is in `packages/engine/src/insights*.ts`.
+`GET /api/v1/numbers/today` is the small route behind the "This week" strip on Today (any member, read only): `{ minutesLogged, hoursLogged, waiting, followUps, finished, hourPaid }`.
+
+- `hoursLogged` is time logged in the last 7 days (corrected entries left out).
+- `waiting` counts every sent quote with no answer and adds up their prices; `followUps` is the part of that sent more than 5 whole days ago.
+- `finished` counts jobs that are done but not closed out and names the one waiting longest, which the Today line opens.
+- `hourPaid` is what an hour paid over the jobs closed in the last 90 days, worked as the numbers screen works it, with `versusShopRate` (`above`, `below`, `same`, or null with no rate). It is null until a job has been closed in those 90 days.
+
+A shop with nothing yet gets zeros and a calm line on Today. The reads are in `src/server/numbers/today.ts`; the engine function is `computeThisWeek`.
+
+`GET /api/v1/customers/[id]/history` is a customer's history: `{ customer: { id, name }, history }`, where `history` has their sent quotes newest first (drafts are never shown) each with its outcome (`won`, `lost` for declined or expired, `waiting`, `cancelled`), the counts of each, their closed jobs (each with the price billed and what an hour paid), `totalBilledCents`, `totalHours`, and `hourPaidCents` across all their closed jobs from sums, the same definition as the numbers screen. Another shop's customer is a plain 404. The screen is `/app/more/customers/[id]`, reached from "See their history" in the customer's sheet. The reads are in `src/server/numbers/customer-history.ts`; the engine function is `computeCustomerHistory`.
+
+The tests: `packages/engine/test/insights-today.test.ts`, `tests/unit/server/numbers-today.test.ts`, `tests/unit/numbers-screens.test.tsx` and the phone spec `tests/e2e/numbers-flow.spec.ts`. A browser cannot make a quote older than 5 days (a sent quote never changes), so the follow-up rule is proved by the engine and route tests, which step the freezing trigger aside as the administrator.
+
+`period` limits closed jobs and finished quotes only; a quote still waiting, work booked, quotes to follow up and the rate check always look at now. The queries are in `src/server/numbers/`, the shapes and wording in `src/lib/numbers.ts`, the screen in `src/app/app/more/numbers/`. The route tests are `tests/unit/server/numbers.test.ts` and the phone tests are `tests/e2e/numbers.spec.ts`. The math is in `packages/engine/src/insights*.ts`.
 
 ## The plan and the free limit
 

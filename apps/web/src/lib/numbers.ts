@@ -1,5 +1,6 @@
 import type {
   ClosedJobsResult,
+  FollowUp,
   QuoteOutcomesResult,
   ShopRateCheckResult,
   WorkBookedResult,
@@ -31,6 +32,19 @@ export function readPeriod(value: string | null | undefined): Period {
   return PERIODS.find((p) => p === value) ?? "90d";
 }
 
+/** A quote to follow up: the engine's figures with who and what, which are only names. */
+export interface FollowUpView extends FollowUp {
+  title: string;
+  customerName: string | null;
+}
+
+export interface FollowUpsView {
+  count: number;
+  valueCents: number;
+  /** Oldest first. */
+  quotes: FollowUpView[];
+}
+
 export type ShopRateCheckView = ShopRateCheckResult | { state: "no_rate" };
 
 /** What GET /api/v1/numbers sends. */
@@ -41,6 +55,8 @@ export interface NumbersView {
   closedJobs: ClosedJobsResult;
   quotes: QuoteOutcomesResult;
   workBooked: WorkBookedResult;
+  /** Quotes sent more than 5 days ago with no answer. Always as of now. */
+  followUps: FollowUpsView;
   shopRateCheck: ShopRateCheckView;
   /** How many weeks of logged time the work-booked pace and the rate check look at. */
   weeks: { pace: number; rateCheck: number };
@@ -86,4 +102,9 @@ export function percentGapText(percent: number): string {
 /** "the same day", "1 day" or "4 days". */
 export function daysText(days: number): string {
   return days === 0 ? "the same day" : days === 1 ? "1 day" : `${days} days`;
+}
+
+/** "Waited 1 day", "Waited 8 days". */
+export function waitedText(days: number): string {
+  return `Waited ${days === 1 ? "1 day" : `${days} days`}`;
 }

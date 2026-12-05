@@ -1,19 +1,34 @@
 import Link from "next/link";
-import { formatCents, type QuoteOutcomesResult, type WorkBookedResult } from "@benchbook/engine";
+import {
+  FOLLOW_UP_AFTER_DAYS,
+  formatCents,
+  type QuoteOutcomesResult,
+  type WorkBookedResult,
+} from "@benchbook/engine";
 import {
   countText,
   daysText,
   hoursText,
   PERIOD_PHRASES,
+  waitedText,
+  type FollowUpsView,
   type Period,
   type ShopRateCheckView,
 } from "@/lib/numbers";
-import { ButtonLink, Card } from "@/ui";
+import { ButtonLink, Card, LinkList } from "@/ui";
 import { Figure, Figures } from "./Parts";
 import s from "./numbers.module.css";
 
 /** How quotes end: won, lost, waiting, the win rate, days to a yes and the value waiting. */
-export function QuotesSection({ data, period }: { data: QuoteOutcomesResult; period: Period }) {
+export function QuotesSection({
+  data,
+  period,
+  followUps,
+}: {
+  data: QuoteOutcomesResult;
+  period: Period;
+  followUps: FollowUpsView;
+}) {
   const any = data.won + data.lost + data.waiting + data.cancelled > 0;
   if (!any) {
     return (
@@ -96,6 +111,33 @@ export function QuotesSection({ data, period }: { data: QuoteOutcomesResult; per
             </ul>
           </div>
         ) : null}
+        <div id="follow-up" className="stack">
+          <h3 className={s.sub}>Quotes to follow up</h3>
+          {followUps.count === 0 ? (
+            <p className={s.sentence}>
+              No quote has gone more than {FOLLOW_UP_AFTER_DAYS} days without an answer. Quotes that
+              do will be listed here.
+            </p>
+          ) : (
+            <>
+              <p className={s.sentence}>
+                {countText(followUps.count, "quote has", "quotes have")} gone more than{" "}
+                {FOLLOW_UP_AFTER_DAYS} days without an answer, {formatCents(followUps.valueCents)}{" "}
+                in all. The one waiting longest is first. A friendly nudge can help.
+              </p>
+              <LinkList
+                label="Quotes to follow up"
+                items={followUps.quotes.map((q) => ({
+                  id: q.id,
+                  href: `/app/quotes/${q.id}`,
+                  label: q.title,
+                  detail: `${q.customerName ?? "No customer"}. ${waitedText(q.daysWaiting)}.`,
+                  aside: <span>{formatCents(q.priceCents)}</span>,
+                }))}
+              />
+            </>
+          )}
+        </div>
         <p className={s.sentence}>
           <Link href="/app/quotes">Open your quotes</Link>
         </p>
@@ -106,7 +148,8 @@ export function QuotesSection({ data, period }: { data: QuoteOutcomesResult; per
 
 /** Work booked: hours still to do, weeks at the recent pace, money still to come. */
 export function BookedSection({ data, weeks }: { data: WorkBookedResult; weeks: number }) {
-  const nothing = data.bookedMinutes === 0 && data.moneyToComeCents === 0;
+  const nothing =
+    data.bookedMinutes === 0 && data.moneyToComeCents === 0 && data.finishedJobs === 0;
   if (nothing) {
     return (
       <Card title="Work booked">
@@ -146,9 +189,19 @@ export function BookedSection({ data, weeks }: { data: WorkBookedResult; weeks: 
             value={formatCents(data.moneyToComeCents)}
             note="Price less deposits you marked received"
           />
+          {data.finishedJobs > 0 ? (
+            <Figure
+              label="Finished, waiting to be closed out"
+              value={formatCents(data.finishedMoneyToComeCents)}
+              note={`Still to come on ${countText(data.finishedJobs, "finished job", "finished jobs")}`}
+            />
+          ) : null}
         </Figures>
         <p className={s.quiet}>
           Money to come is the price of your open jobs before materials and extras.
+          {data.finishedJobs > 0
+            ? " Jobs you have marked done but not closed out are counted on their own line, so they do not hide."
+            : ""}
         </p>
         <p className={s.sentence}>
           <Link href="/app/jobs">Open your jobs</Link>
