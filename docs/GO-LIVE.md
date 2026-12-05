@@ -37,8 +37,9 @@ machine, and a database that passes its tests on a real Postgres 16 server on
 this machine.
 
 Build work that is still open and is not on your list, from
-`docs/BUILD-PLAN.md`: the fixes the senior review asked for (S1 to S5 in the
-open list below) and paying in Stripe test mode (slice 14b, after your yes).
+`docs/BUILD-PLAN.md`: the fixes the senior review asked for (the rows from the
+senior check in the open list below) and paying in Stripe test mode (slice
+14b, after your yes).
 Claude does these.
 
 Built since this list was first written, all on 2026-12-05: change orders and
