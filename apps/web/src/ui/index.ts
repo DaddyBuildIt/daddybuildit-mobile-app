@@ -43,6 +43,9 @@ export {
   type TextAreaProps,
   type TextInputProps,
 } from "./inputs";
+export { LinkList, type LinkListItem, type LinkListProps } from "./LinkList";
+export { ReadoutBar, type ReadoutBarProps } from "./ReadoutBar";
+export { StatusChip, type ChipTone, type StatusChipProps } from "./StatusChip";
 export { Checklist, type ChecklistItem, type ChecklistProps } from "./Checklist";
 export { PickList, type PickItem, type PickListProps } from "./PickList";
 export { PillGroup, type PillGroupProps, type PillOption } from "./PillGroup";

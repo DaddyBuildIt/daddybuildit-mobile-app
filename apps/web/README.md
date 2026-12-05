@@ -168,7 +168,8 @@ await run(async (tx) => {
 
 - Event names are a fixed list, `EVENT_NAMES` in `src/server/events.ts`. Add
   yours there (lower case, words joined by `_`). Today:
-  `shop_rate_saved`, `job_type_created`, `job_type_archived`, `customer_created`.
+  `shop_rate_saved`, `job_type_created`, `job_type_archived`, `customer_created`,
+  `quote_created`, `quote_deleted`.
 - Props are a few plain values: numbers, true or false, or short codes such as
   `"1.0.1"` (letters, digits and `_ . : -` only, at most 64 characters, at most
   16 props, keys like `stage_count`). **Never a name, an email, a note or any

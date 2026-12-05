@@ -779,3 +779,200 @@
 .bb-card--dark .bb-big__value--warn {
   color: #ffb48a;
 }
+
+/* Status chip */
+.bb-chip {
+  display: inline-block;
+  padding: 2px 12px;
+  border-radius: var(--radius-pill);
+  border: 2px solid var(--line);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 0.85rem;
+  font-weight: 800;
+  line-height: 1.3;
+}
+.bb-chip--info {
+  background: var(--info-bg);
+  border-color: var(--info);
+  color: var(--info);
+}
+.bb-chip--good {
+  background: var(--good-bg);
+  border-color: var(--good);
+  color: var(--good);
+}
+.bb-chip--warn {
+  background: var(--warn-bg);
+  border-color: var(--warn);
+  color: var(--warn);
+}
+.bb-chip--danger {
+  background: var(--danger-bg);
+  border-color: var(--danger);
+  color: var(--danger);
+}
+
+/* Link list: every row is one link */
+.bb-linklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.bb-linklist__row {
+  display: grid;
+  gap: 4px;
+  min-height: var(--touch);
+  padding: var(--space-3);
+  color: var(--ink);
+  text-decoration: none;
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: var(--radius-md);
+}
+.bb-linklist__row:hover {
+  border-color: var(--line);
+}
+.bb-linklist__label {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.bb-linklist__detail {
+  font-size: 0.9rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+.bb-linklist__aside {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+  font-weight: 700;
+}
+
+/* Readout bar: the answer stays in sight at the bottom, above the tab bar */
+.bb-bar {
+  position: sticky;
+  bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom, 0px) + 8px);
+  z-index: 20;
+  display: grid;
+  gap: var(--space-2);
+  max-height: 55dvh;
+  overflow-y: auto;
+  background: var(--wood);
+  color: var(--wood-ink);
+  border-radius: 14px;
+  padding: 10px 16px;
+  box-shadow: var(--shadow);
+}
+.bb-bar__figures {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px var(--space-4);
+}
+.bb-bar__main,
+.bb-bar__detail {
+  display: grid;
+  min-width: 0;
+}
+.bb-bar__label {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #e6d3ad;
+}
+.bb-bar__value {
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.7rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bb-bar__small {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bb-bar__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.bb-bar .bb-btn--secondary,
+.bb-bar .bb-btn--quiet {
+  color: var(--wood-ink);
+  border-color: #b99a62;
+  min-height: 44px;
+}
+.bb-bar .bb-btn--quiet {
+  border-color: transparent;
+}
+.bb-bar__status {
+  font-weight: 700;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* The customer's copy of a quote, as a sheet of paper */
+.bb-paper {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-5) var(--space-4);
+  background: var(--surface);
+  border: 2px solid var(--line);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  min-width: 0;
+}
+.bb-paper__shop {
+  font-size: 0.85rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+  overflow-wrap: anywhere;
+}
+.bb-paper__lines {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.bb-paper__lines li {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px var(--space-3);
+  padding-bottom: var(--space-2);
+  border-bottom: 1px solid var(--line-soft);
+}
+.bb-paper__qty {
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+.bb-paper__totals {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+}
+.bb-paper__totals div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px var(--space-3);
+}
+.bb-paper__totals dt {
+  font-weight: 700;
+}
+.bb-paper__totals dd {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.5rem;
+  font-variant-numeric: tabular-nums;
+}

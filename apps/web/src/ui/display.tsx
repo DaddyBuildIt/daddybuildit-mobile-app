@@ -123,8 +123,8 @@ export function Working({ steps, title = "How this was worked out", defaultOpen 
     <details className="bb-working" open={defaultOpen}>
       <summary>{title}</summary>
       <ol>
-        {steps.map((s) => (
-          <li key={s.label}>
+        {steps.map((s, i) => (
+          <li key={`${i}-${s.label}`}>
             <span>{s.label}</span>
             <span className="bb-working__formula">{s.formula}</span>
             <span className="bb-working__value">{s.value}</span>
