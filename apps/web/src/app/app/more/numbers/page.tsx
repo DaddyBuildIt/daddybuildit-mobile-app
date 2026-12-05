@@ -4,6 +4,7 @@ import { readPeriod } from "@/lib/numbers";
 import { requireShop } from "@/server/context";
 import { shopNumbers } from "@/server/numbers";
 import { HourPaidSection, StagesSection } from "./HoursSections";
+import { LostSection, OverSection, SourcesSection } from "./FactsSections";
 import { BookedSection, QuotesSection, RateCheckSection } from "./OtherSections";
 import { PeriodSwitch } from "./Parts";
 
@@ -31,6 +32,9 @@ export default async function NumbersPage({
       <HourPaidSection data={n.closedJobs} shopRateCents={n.shopRateCents} period={period} />
       <StagesSection data={n.closedJobs} />
       <QuotesSection data={n.quotes} period={period} followUps={n.followUps} />
+      <LostSection data={n.lostReasons} period={period} />
+      <OverSection data={n.overReasons} period={period} />
+      <SourcesSection data={n.sources} period={period} />
       <BookedSection data={n.workBooked} weeks={n.weeks.pace} />
       <RateCheckSection data={n.shopRateCheck} />
     </>

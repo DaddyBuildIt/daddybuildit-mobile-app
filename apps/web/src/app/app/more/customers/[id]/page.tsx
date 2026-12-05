@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { Card, PageHeader } from "@/ui";
+import { sourceLabel } from "@/lib/facts";
 import { requireShop } from "@/server/context";
 import { CUSTOMER_COLUMNS, toCustomer, type CustomerRow } from "@/server/customers";
 import { customerHistory } from "@/server/numbers/customer-history";
@@ -35,6 +36,11 @@ export default async function CustomerPage({ params }: { params: Promise<{ id: s
         backHref="/app/more/customers"
         backLabel="Customers"
       />
+      {sourceLabel(customer.source) ? (
+        <Card title="Where they came from">
+          <p>{sourceLabel(customer.source)}</p>
+        </Card>
+      ) : null}
       {customer.note ? (
         <Card title="Your note">
           <p>{customer.note}</p>

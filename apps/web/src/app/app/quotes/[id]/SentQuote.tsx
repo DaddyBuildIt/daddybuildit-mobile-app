@@ -24,7 +24,9 @@ import {
   type NewLink,
   type SentInfo,
 } from "@/lib/sending";
+import { LOST_OPTIONS, lostLabel, openedLine } from "@/lib/facts";
 import { useIdempotencyKey } from "@/lib/use-idempotency-key";
+import { FactPick } from "../../FactPick";
 import { StartJobButton } from "../../jobs/StartJobButton";
 import { LinkReveal } from "./LinkReveal";
 
@@ -95,6 +97,8 @@ export function SentQuote({
   const [busy, setBusy] = useState<string | null>(null);
   const [problem, setProblem] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // Why they said no: optional, "" when nothing is chosen.
+  const [lostReason, setLostReason] = useState("");
 
   const status = detail.status;
   const live = links.filter((l) => l.state === "live").length;
@@ -159,7 +163,10 @@ export function SentQuote({
   async function settle(outcome: ClosedOutcome) {
     setBusy(outcome);
     setProblem(undefined);
-    const res = await apiPost(`/api/v1/quotes/${detail.id}/close`, { outcome });
+    const res = await apiPost(`/api/v1/quotes/${detail.id}/close`, {
+      outcome,
+      ...(outcome === "declined" && lostReason !== "" ? { lostReason } : {}),
+    });
     if (!res.ok) {
       setBusy(null);
       setAsking(null);
@@ -175,6 +182,16 @@ export function SentQuote({
     return (
       <div className="stack">
         <Notice tone="warning">{ask.question}</Notice>
+        {what === "declined" ? (
+          <FactPick
+            legend="Why did they say no?"
+            name="lostReason"
+            options={LOST_OPTIONS}
+            value={lostReason}
+            onChange={setLostReason}
+            disabled={busy !== null}
+          />
+        ) : null}
         <ButtonRow>
           <Button
             variant={what === "cancelled" || what === "turn-off" ? "danger" : "primary"}
@@ -281,6 +298,19 @@ export function SentQuote({
             {info.closedByHand.by ?? "someone in your shop"} on{" "}
             {formatSavedAt(info.closedByHand.at, timeZone)}.
           </p>
+          {status === "declined" && lostLabel(detail.lostReason) ? (
+            <p>
+              Why they said no: <strong>{lostLabel(detail.lostReason)}</strong>
+            </p>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {status === "declined" && !info.closedByHand && lostLabel(detail.lostReason) ? (
+        <Card title="Declined">
+          <p>
+            Why they said no: <strong>{lostLabel(detail.lostReason)}</strong>
+          </p>
         </Card>
       ) : null}
 
@@ -310,6 +340,7 @@ export function SentQuote({
               ))}
             </ul>
           )}
+          {detail.opened ? <p>{openedLine(detail.opened, timeZone)}</p> : null}
           <p className="bb-help">
             For your customer&apos;s safety we never keep a link itself, so an old link cannot be
             shown again. Make a new one when you need it.

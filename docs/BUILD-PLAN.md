@@ -60,12 +60,11 @@ web address, Stripe) needs his yes, because each costs money or an account.
         phone version, "jobs like this" in the quote builder, a warning when
         a stage reaches 80 percent of its quoted time, and a nudge for a
         change to a job that has waited more than 5 days
-  - [ ] 13c. A few new facts collected with one tap (migration 0008): when a
+  - [x] 13c. A few new facts collected with one tap (migration 0008): when a
         customer opened a quote, why a quote was lost, why a job ran over,
-        where a customer came from. Done: the database, the API and the
-        numbers that come from them, and the phone version (it asks for
-        and shows them, except "opened", which needs a server). Still to
-        build: the screens that ask for and show them in the app
+        where a customer came from. The database, the API, the numbers that
+        come from them, the screens that ask for and show them in the app,
+        and the phone version (all but "opened", which needs a server)
 - [ ] 14. Plans and paying for the app. Proposed, not decided: free until a
       shop has closed 3 jobs, then one monthly plan. Waits for the owner's
       price and his yes to Stripe
@@ -187,6 +186,10 @@ web address, Stripe) needs his yes, because each costs money or an account.
   more than 5 days is now a follow-up of its own, on Today and the numbers
   screen.
 - The maker opening their own quote link counts as the customer opening it.
+- The "opened" note shows per quote on the numbers screen only. Today's
+  strip shows counts and lists no quote, so it has no such note.
+- The "opened" line on a quote still shows when every link has been turned
+  off.
 - A receipt photo from before migration 0008 has no job on it, so it counts
   toward a job's photo limit only once it is attached to an expense.
 - Done 2026-12-05: the phone version can mark a quote lost, so its numbers
