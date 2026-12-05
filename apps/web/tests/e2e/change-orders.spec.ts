@@ -287,4 +287,40 @@ test.describe("a change to a job", () => {
     await expect(c.page.getByRole("heading", { name: "This link is not active" })).toBeVisible();
     await c.context.close();
   });
+  test("the shop marked it approved by hand: the customer's page says so, and shows no form while a change is being written", async ({
+    page,
+    browser,
+  }) => {
+    test.setTimeout(120_000);
+    await freshShop(page, "byhandpage");
+    const { quote } = await api(page, "post", "/api/v1/quotes", { title: "Cherry desk" }, 201);
+    await saveDraft(page, quote.id, worked("Cherry desk"));
+    const link = await sendFromScreen(page, quote.id);
+    const c = await customer(browser);
+
+    // Sent, nobody has settled it: the form, and no line about the shop.
+    await c.page.goto(link);
+    await expect(c.page.getByRole("button", { name: "Approve" })).toBeVisible();
+    await expect(c.page.getByText(/The shop marked this quote as approved/)).toHaveCount(0);
+
+    // The customer said yes in person. They can still approve it themselves, so the form stays.
+    await api(page, "post", `/api/v1/quotes/${quote.id}/close`, { outcome: "approved" }, 200);
+    await c.page.reload();
+    await expect(c.page.getByText("The shop marked this quote as approved.")).toBeVisible();
+    await expect(c.page.getByLabel("Your name")).toBeVisible();
+    await expect(c.page.getByRole("button", { name: "Approve" })).toBeVisible();
+
+    // A job starts and the shop writes a change: approving through this link would be
+    // refused, so the page shows no form and says where things stand.
+    const { job } = await api(page, "post", "/api/v1/jobs", { quoteId: quote.id }, 201, {
+      "Idempotency-Key": randomUUID(),
+    });
+    await startFromJob(page, job.id, quote.id, "Add a drawer");
+    await c.page.reload();
+    await expect(c.page.getByText("The shop marked this quote as approved.")).toBeVisible();
+    await expect(c.page.getByLabel("Your name")).toHaveCount(0);
+    await expect(c.page.getByRole("button", { name: "Approve" })).toHaveCount(0);
+    await expectNoSidewaysScroll(c.page);
+    await c.context.close();
+  });
 });

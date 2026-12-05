@@ -206,10 +206,13 @@ describe("when a customer opened a quote", () => {
 
     const page = await readPublicQuote(link);
     expect(page).not.toBeNull();
-    // The customer's page shows exactly what it showed before 0008: no new field.
+    // The customer's page shows nothing new about opening (0008). Since 0013 it also gets two
+    // yes or no facts, canApprove and approvedByShop, and nothing else.
     expect(Object.keys(page!).sort()).toEqual([
       "approvalWording",
       "approvedAt",
+      "approvedByShop",
+      "canApprove",
       "change",
       "depositCents",
       "fingerprint",

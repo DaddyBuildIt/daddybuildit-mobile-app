@@ -290,7 +290,7 @@ app.public_quote_by_token_hash(p_token_hash text)
                  total_cents bigint, deposit_cents bigint, payment_link text,
                  consent_wording text, fingerprint text, link_expires_at timestamptz,
                  approved_at timestamptz, shop_time_zone text, change_reason text,
-                 earlier_total_cents bigint)
+                 earlier_total_cents bigint, can_approve boolean, approved_by_shop boolean)
 ```
 
 One row when the link exists, is not revoked and has not expired; no row, in
@@ -306,6 +306,15 @@ change started; both are null for a first quote. `lines` is an array of
 marks the link opened: `first_opened_at` once, `last_opened_at` and
 `times_opened` every time. A wrong, expired or revoked link marks nothing. The
 answer itself did not change, and the marking writes no audit row.
+
+Since 0013 the row also holds two yes or no facts, so the page shows the Approve
+form only when it can work. `can_approve` is true when `app.approve_public_quote`
+would take an approval through this link now, by the same rule: this version has
+no approval yet, it is not a dropped change, the quote is `sent` or `approved`,
+and no newer version counts (the version of a dropped change does not).
+`approved_by_shop` is true when this version has no approval of its own but the
+shop settled it by hand: the quote is marked approved, or a job already stands
+on this version. Nothing else about the shop's private data is added.
 
 ```sql
 app.approve_public_quote(p_token_hash text, p_fingerprint text, p_typed_name text,
