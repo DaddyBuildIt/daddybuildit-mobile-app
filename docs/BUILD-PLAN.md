@@ -23,7 +23,7 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [ ] 7. Quotes: builder, versions, send, the customer's page, approval
 - [ ] 8. Jobs: timer with no signal, time entries, expenses, deposit marked, change orders
 - [ ] 9. Close-out and suggestions
-- [ ] 10. Export, delete account, events, audit log
+- [x] 10. Export, delete account, events, audit log
 - [ ] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop
 - [ ] 12. Final check by a senior reviewer, and the list of what waits for the owner
 

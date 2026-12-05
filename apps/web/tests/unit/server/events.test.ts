@@ -35,6 +35,7 @@ describe("recordEvent", () => {
       "customer_created",
       "quote_created",
       "quote_deleted",
+      "export_made",
     ]);
   });
 

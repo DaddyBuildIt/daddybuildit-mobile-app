@@ -16,6 +16,7 @@ export const EVENT_NAMES = [
   "customer_created",
   "quote_created",
   "quote_deleted",
+  "export_made",
 ] as const;
 
 export type EventName = (typeof EVENT_NAMES)[number];

@@ -3,7 +3,7 @@ import type { DbConnection } from "@benchbook/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { POST as shops } from "@/app/api/v1/shops/route";
-import { api, ApiError, clientAddress, created, isSameOrigin } from "@/server/api";
+import { api, ApiError, clientAddress, created, FileReply, isSameOrigin } from "@/server/api";
 import { setRateLimiterForTests, type RateLimiter, type Rule } from "@/server/rate-limit";
 import { APP_URL, call, signIn, startServer, stopServer } from "./harness";
 
@@ -447,5 +447,59 @@ describe("rate limits", () => {
     expect(clientAddress(req("198.51.100.1"))).toBe("198.51.100.1");
     expect(clientAddress(req("10.0.0.1, 198.51.100.2"))).toBe("198.51.100.2");
     expect(clientAddress(req())).toBe("unknown");
+  });
+});
+
+describe("a route that answers with a file", () => {
+  const download = api.post({
+    auth: "shop",
+    body: z.object({}),
+    handler: async ({ shop }) =>
+      new FileReply("notes-2026-12-05.txt", "text/plain; charset=utf-8", `Hello ${shop.name}`),
+  });
+  const downloadKeyed = api.post({
+    auth: "shop",
+    idempotency: "optional",
+    body: z.object({}),
+    handler: async () => new FileReply("a.txt", "text/plain", "one file"),
+  });
+
+  it("saves it as an attachment, never cached, and keeps every check", async () => {
+    const res = await call(download, "/api/v1/d", { token: ownerToken, body: {} });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toBe(
+      'attachment; filename="notes-2026-12-05.txt"',
+    );
+    expect(res.headers.get("content-type")).toBe("text/plain; charset=utf-8");
+    expect(res.headers.get("cache-control")).toBe("no-store");
+    expect(await res.text()).toBe("Hello Cedar Demo Shop");
+    // The same checks as any route: signed in, same site, JSON in.
+    expect((await call(download, "/api/v1/d", { body: {} })).status).toBe(401);
+    expect(
+      (await call(download, "/api/v1/d", { token: ownerToken, body: {}, bare: true })).status,
+    ).toBe(403);
+    expect(
+      (
+        await call(download, "/api/v1/d", {
+          token: ownerToken,
+          rawBody: "x",
+          headers: { "content-type": "text/plain" },
+        })
+      ).status,
+    ).toBe(415);
+  });
+
+  it("never stores a file as an idempotent answer", async () => {
+    const headers = { "idempotency-key": "key-file-0001" };
+    const first = await call(downloadKeyed, "/api/v1/d2", { token: ownerToken, body: {}, headers });
+    expect(first.headers.get("content-disposition")).toContain("attachment");
+    const stored = await db.query("select 1 from app.idempotency_keys where key = 'key-file-0001'");
+    expect(stored.rowCount).toBe(0);
+  });
+
+  it("refuses a file name that could break the header", () => {
+    expect(() => new FileReply('a"b.txt', "text/plain", "")).toThrow();
+    expect(() => new FileReply("../a.txt", "text/plain", "")).toThrow();
+    expect(() => new FileReply("a\r\nb.txt", "text/plain", "")).toThrow();
   });
 });
