@@ -64,6 +64,9 @@ export function decide(result: SendResult): Decision {
   return { action: "refuse", refusal: { status, code: code || "refused", message } };
 }
 
+/** When another page is sending and we have entries waiting, look again after this long. */
+export const BUSY_RETRY_MS = 1_000;
+
 const BASE_DELAY_MS = 2_000;
 const MAX_DELAY_MS = 5 * 60_000;
 

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { onOutboxChange } from "./changes";
 import { flush as flushOutbox } from "./outbox";
-import { nextDelayMs, type OutboxItem } from "./outbox-logic";
+import { BUSY_RETRY_MS, nextDelayMs, type OutboxItem } from "./outbox-logic";
 import { listItems, OfflineStoreUnavailable, removeItem } from "./store";
 
 export interface UseOutbox {
@@ -77,14 +77,22 @@ export function useOutbox({ userId, shopId }: { userId: string; shopId: string }
       let tryAgain = false;
       try {
         const result = await flushOutbox({ userId, shopId });
-        tryAgain = result.kept > 0 && result.stoppedBecause !== "signed_out";
         const items = await refresh();
+        // "busy" means another page held the sending turn and may have read its list
+        // before our entry was saved. It sent nothing for us, so look again soon.
+        const busyWithWaiting =
+          result.stoppedBecause === "busy" && (items ?? []).some((i) => i.state === "waiting");
+        tryAgain = (result.kept > 0 && result.stoppedBecause !== "signed_out") || busyWithWaiting;
         if (tryAgain && alive.current) {
-          const attempts = Math.max(
-            0,
-            ...(items ?? []).filter((i) => i.state === "waiting").map((i) => i.attempts),
-          );
-          timer.current = setTimeout(() => void run(false), nextDelayMs(attempts));
+          if (busyWithWaiting) {
+            timer.current = setTimeout(() => void run(false), BUSY_RETRY_MS);
+          } else {
+            const attempts = Math.max(
+              0,
+              ...(items ?? []).filter((i) => i.state === "waiting").map((i) => i.attempts),
+            );
+            timer.current = setTimeout(() => void run(false), nextDelayMs(attempts));
+          }
         }
       } catch (error) {
         if (alive.current && error instanceof OfflineStoreUnavailable) setStoreAvailable(false);

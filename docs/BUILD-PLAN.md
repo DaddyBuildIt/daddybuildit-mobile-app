@@ -173,9 +173,16 @@ web address, Stripe) needs his yes, because each costs money or an account.
   The worker now takes a forget and a refresh in turn, and the page no longer
   deletes the copies beside it.
 - One browser test of the offline timer ("sends exactly once when the signal
-  returns") fails about 1 run in 15 on a busy machine: one saved entry is
-  sent and the other still shows as waiting after 10 seconds. It looks like a
-  timing race in the outbox's send. To find and fix, not to loosen.
+  returns") failed about 1 run in 15 on a busy machine: one saved entry was
+  sent and the other still showed as waiting after 10 seconds. A fault that
+  fits was found and fixed on 2026-12-05: a page told "another page is
+  sending" gave up instead of looking again, and now looks again after 1
+  second. The browser failure itself was never reproduced, so watch this
+  test; if it fails again, look at the other page's send.
+- One unit test of the offline hooks ("sends what is waiting when the screen
+  opens") checks that sending has ended right after the waiting count drops
+  to 0, which can be a moment early on a busy machine. To fix in the test's
+  wait, not by loosening what it proves.
 - Done 2026-12-05: a change to a job that has waited on the customer for
   more than 5 days is now a follow-up of its own, on Today and the numbers
   screen.

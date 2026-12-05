@@ -86,6 +86,11 @@ Oldest first, one at a time, `POST` with `Content-Type: application/json` and
 
 Backoff while items wait: 2 seconds, doubling, at most 5 minutes.
 
+Only one page sends at a time. A page that finds another page holding the turn
+(`flush` answers `busy`) sent nothing, and the other page may have read its list
+before this page's entry was saved. So while entries still wait, `useOutbox` looks
+again after 1 second (`BUSY_RETRY_MS`) until they are sent or gone.
+
 ## The contract the later builder implements
 
 `POST /api/v1/jobs/{jobId}/time-entries` (`auth: "shop"`, `idempotency: "required"`).
