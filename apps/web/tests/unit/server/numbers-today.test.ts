@@ -549,3 +549,53 @@ describe("a change to a job that is out with the customer", () => {
     expect(waiting.quotes[0]).toMatchObject({ outcome: "won", priceCents: 61_520 });
   });
 });
+
+describe("a job that was cancelled", () => {
+  it("takes its quote out of won on every screen: it counts as cancelled, not won and not lost", async () => {
+    const token = await newShop("ash.cancel@example.com", "Ash Cancel Shop");
+    const res = await call(addCustomer, "/api/v1/customers", {
+      token,
+      body: { name: "Willow Cafe", source: "website" },
+    });
+    expect(res.status).toBe(201);
+    const customer = (await json(res)).customer.id as string;
+    // One job closed out (won), one job cancelled, one quote they said no to. Each is 61,520.
+    await closedJob(token, "Counter", null, { Design: 60, Milling: 150 }, {}, customer);
+    const calledOff = await sentQuote(token, "Bench", null, customer);
+    await settle(token, calledOff, "approved");
+    const jobId = await startJob(token, calledOff);
+    await logTime(token, jobId, "Design", 30);
+    const cancelled = await call(statusRoute, `/api/v1/jobs/${jobId}/status`, {
+      token,
+      params: ctx(jobId),
+      body: { status: "cancelled" },
+    });
+    expect(cancelled.status).toBe(200);
+    await settle(token, await sentQuote(token, "Shelf", null, customer), "declined");
+
+    const n = await numbers(token);
+    // Your numbers: won 1 at 61,520, lost 1, cancelled 1; the win rate is 1 in 2.
+    expect(n.quotes).toMatchObject({
+      won: 1,
+      lost: 1,
+      cancelled: 1,
+      waiting: 0,
+      wonValueCents: 61_520,
+      winRatePercent: 50,
+    });
+    // Where customers came from agrees, and so do the lost reasons.
+    const website = n.sources.bySource.find((s: { source: string }) => s.source === "website");
+    expect(website).toMatchObject({ won: 1, lost: 1, wonValueCents: 61_520, winRatePercent: 50 });
+    expect(n.lostReasons.lost).toBe(1);
+    // A cancelled job is not booked work and is not waiting on anyone.
+    expect(n.workBooked.moneyToComeCents).toBe(0);
+    expect(n.followUps.count).toBe(0);
+
+    // The customer's history says the same.
+    const h = (await json(await history(token, customer))).history;
+    expect([h.won, h.lost, h.waiting, h.cancelled]).toEqual([1, 1, 0, 1]);
+    expect(h.quotes.find((q: { id: string }) => q.id === calledOff)).toMatchObject({
+      outcome: "cancelled",
+    });
+  });
+});

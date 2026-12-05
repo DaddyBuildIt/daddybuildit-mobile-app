@@ -77,7 +77,10 @@ function readState(value: unknown, field: string): QuoteState {
 
 /** A sent quote, as `computeQuoteOutcomes` reads it, with the reason it was lost, if one was given. */
 export interface LostQuoteFigures {
-  /** A quote that has a job is "approved" here, whatever its own status says. */
+  /**
+   * A quote that has a job is "approved" here, whatever its own status says,
+   * and "cancelled" when the job was cancelled (the caller decides).
+   */
   status: QuoteState;
   /** The price of the latest sent version, whole cents. */
   priceCents: number;
@@ -215,7 +218,10 @@ export function computeOverReasons(input: { jobs: OverJobFigures[] }): OverReaso
 
 /** A sent quote, as `computeQuoteOutcomes` reads it, with where its customer came from. */
 export interface SourceQuoteFigures {
-  /** A quote that has a job is "approved" here, whatever its own status says. */
+  /**
+   * A quote that has a job is "approved" here, whatever its own status says,
+   * and "cancelled" when the job was cancelled (the caller decides).
+   */
   status: QuoteState;
   priceCents: number;
   /** Null for a quote with no customer, or a customer the maker gave no source for. */

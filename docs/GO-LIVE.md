@@ -336,9 +336,9 @@ a server that holds real data).
 
 From `docs/BUILD-PLAN.md`, as it stood at the end of 2026-12-05. The first
 table is what is still open. The second is what was closed that day, so you
-can see it was not dropped. The last five open rows, and the last three closed
-rows, come from the senior check on 2026-12-05 (`docs/DECISIONS.md`, its last
-rows).
+can see it was not dropped. The last open row, and the last eight closed rows,
+come from the senior check on 2026-12-05 and the fixes made after it the same
+day (`docs/DECISIONS.md`, its last rows).
 
 | Still open                                                                                                                                                       | What closes it                                                                                                                                                               |
 | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -369,3 +369,4 @@ rows).
 | Sign-in codes had no daily cap per address                                                                                   | Migration 0011: an address with 20 wrong tries in the last 24 hours gets no new code until a day after them, about 24 guesses a day at most in place of 600. Asking often or mistyping a few times is never capped. |
 | The mail outbox was never emptied, and the export said it did not exist for a real shop                                      | Migration 0012: writing any mail first deletes every message more than 30 days old. The export now says the mail belongs to each person and is kept 30 days. The 30 days are yours to change.                       |
 | The settings accepted the test hooks with `NODE_ENV=production` on the in-process database, with no secret or address        | The app now refuses to start with `BB_TEST_HOOKS=1` or `RATE_LIMIT_SCALE` above 1 unless `APP_URL` is 127.0.0.1 or localhost, and production always needs `SESSION_SECRET` and `APP_URL`.                           |
+| A quote whose job was later cancelled still counted as won, at full price, on Your numbers                                   | Such a quote now counts as cancelled (not won, not lost, outside the win rate) on Your numbers, the sources, the lost reasons and the customer's history, from one rule in the code.                                |

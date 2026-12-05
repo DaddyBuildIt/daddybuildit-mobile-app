@@ -10,6 +10,7 @@ import {
 import { readSnapshot } from "@/lib/closeout";
 import { notDropped } from "@/server/quotes/live";
 import { getShopRate } from "@/server/shop-rate";
+import { quoteOutcomeSql } from "./quotes";
 
 /**
  * One customer's history: their sent quotes (drafts are not shown, the customer
@@ -17,9 +18,10 @@ import { getShopRate } from "@/server/shop-rate";
  * figures match the numbers screen. The engine does the counting and the sums.
  * The caller has already checked the customer is in this shop.
  *
- * As on the numbers screen (./quotes.ts), a quote that has a job is won, at
- * the price of the version the job is on, while a change to the job is being
- * written or waits for the customer.
+ * How each quote ended is `quoteOutcomeSql` (./quotes.ts), the numbers
+ * screen's own rule: a quote that has a job is won, at the price of the
+ * version the job is on, while a change to the job is being written or waits
+ * for the customer, and cancelled when the job was cancelled.
  */
 export async function customerHistory(
   tx: Db,
@@ -33,7 +35,7 @@ export async function customerHistory(
     price_cents: number;
     first_sent_ms: string;
   }>(
-    `select q.id, q.title, case when j.id is not null then 'approved' else q.status end as status,
+    `select q.id, q.title, ${quoteOutcomeSql("q", "j")} as status,
             v.price_cents,
             (extract(epoch from f.first_sent) * 1000)::bigint::text as first_sent_ms
        from app.quotes q

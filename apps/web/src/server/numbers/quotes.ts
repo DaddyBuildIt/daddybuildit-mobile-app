@@ -10,12 +10,15 @@ import { notDropped } from "@/server/quotes/live";
  * A quote that is still waiting is always listed. The others are listed when
  * they were first sent inside the period.
  *
- * A quote that has a job is won, whatever its status says. While a change to
- * the job is being written or is waiting for the customer, the quote itself
- * is a draft or sent again (see server/jobs/change-orders.ts), but the work
- * was won when the job started, and its price is the price of the version
- * the job is on. A quote with no job takes the price of its newest sent
- * version. The version of a dropped change never counts.
+ * How a quote ended is `quoteOutcomeSql` below, the one rule every screen
+ * that counts quotes reads. A quote that has a job is won, whatever its status
+ * says, unless the job was cancelled: then the quote counts as cancelled (not
+ * won and not lost). While a change to the job is being written or is waiting
+ * for the customer, the quote itself is a draft or sent again (see
+ * server/jobs/change-orders.ts), but the work was won when the job started,
+ * and its price is the price of the version the job is on. A quote with no
+ * job takes the price of its newest sent version. The version of a dropped
+ * change never counts.
  *
  * "When the customer said yes" is the customer's own first approval. A quote
  * the maker marked approved by hand has no approval row, so the time of that
@@ -33,6 +36,24 @@ export interface QuoteRowFigures extends QuoteFigures {
   customerSource: CustomerSource | null;
 }
 
+/**
+ * How a sent quote ended, as SQL over the quote `q` and its job `j` (a left
+ * join, so `j.id` is null for a quote with no job). Used by Your numbers
+ * (and through it the sources and lost reasons) and by a customer's history,
+ * so they always agree:
+ * - no job: the quote's own status;
+ * - a job that was cancelled: 'cancelled'. The customer said yes, but the work
+ *   was called off, so it is neither won money nor a lost quote, and stays out
+ *   of the win rate. A job is cancelled only by the maker, from the job's page,
+ *   and the quote's own status is left as it was (approved);
+ * - any other job: 'approved' (won), even while a change to the job has put
+ *   the quote back to draft or sent.
+ */
+export const quoteOutcomeSql = (q: string, j: string) =>
+  `case when ${j}.id is null then ${q}.status
+        when ${j}.status = 'cancelled' then 'cancelled'
+        else 'approved' end`;
+
 export async function readQuotes(
   tx: Db,
   shopId: string,
@@ -48,7 +69,7 @@ export async function readQuotes(
     lost_reason: LostReason | null;
     customer_source: CustomerSource | null;
   }>(
-    `select case when j.id is not null then 'approved' else q.status end as status,
+    `select ${quoteOutcomeSql("q", "j")} as status,
             q.job_type_id as kind_id, t.name as kind_name, v.price_cents,
             case when j.id is null then q.lost_reason end as lost_reason,
             cu.source as customer_source,
