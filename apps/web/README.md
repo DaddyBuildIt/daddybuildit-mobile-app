@@ -335,9 +335,11 @@ There is no real email sender yet. `src/server/email.ts` writes each message to
   only ever works on the in-process database. The route tests read codes from
   the mail the sender was handed (`tests/unit/server/harness.ts`), which works
   on PGlite and on a real Postgres server alike.
-- Outbox rows are never deleted. The web app's database login can only add
-  rows, so blanking or deleting old rows needs a database function (a
-  migration).
+- Outbox rows are kept 30 days. Since migration 0012 `app.outbox_add` deletes
+  every message more than 30 days old each time it writes one, so nothing needs
+  a job runner. Mail is left out of the data export (it belongs to each person,
+  not the shop), and deleting a shop deletes the mail to the people it deletes
+  (migration 0009).
 
 When a real sender is wired (on the owner's word):
 

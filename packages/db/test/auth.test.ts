@@ -357,3 +357,44 @@ describe("sign-in data is out of reach", () => {
     expect(row).toEqual({ to_email: "pat.demo@example.com", kind: "sign_in_code" });
   });
 });
+
+describe("old mail (migration 0012)", () => {
+  const add = (to: string) =>
+    withAuth(
+      db,
+      async (tx) =>
+        (
+          await one<{ id: string }>(tx, "select app.outbox_add($1, $2, $3, $4) as id", [
+            to,
+            "Your sign-in code",
+            "Your code is [not kept]",
+            "sign_in_code",
+          ])
+        ).id,
+    );
+  const ids = async () =>
+    (
+      await db.query<{ id: string }>("select id from app.email_outbox order by created_at, id")
+    ).rows.map((r) => r.id);
+
+  it("is removed once it is 30 days old, for every address, whenever new mail is written", async () => {
+    const old = await add("gone.demo@example.com");
+    const oldOther = await add("quiet.demo@example.com");
+    const young = await add("kept.demo@example.com");
+    await db.query(
+      "update app.email_outbox set created_at = now() - interval '30 days 1 minute' where id = any($1::uuid[])",
+      [[old, oldOther]],
+    );
+    await db.query(
+      "update app.email_outbox set created_at = now() - interval '29 days 23 hours' where id = $1",
+      [young],
+    );
+    const fresh = await add("new.demo@example.com");
+    const left = await ids();
+    expect(left).not.toContain(old);
+    // Mail to an address that got no new mail goes too.
+    expect(left).not.toContain(oldOther);
+    expect(left).toContain(young);
+    expect(left).toContain(fresh);
+  });
+});

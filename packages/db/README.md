@@ -269,11 +269,15 @@ error), makes the person its `owner`, and records a `signed_up` event. If the
 person already belongs to a shop it returns that shop's id and makes nothing,
 so a retry is harmless.
 
-`outbox_add` is the development and test mail sink: the mail adapter writes
+`outbox_add` is the mail sink (the only mail mode so far): the mail adapter writes
 each message to `app.email_outbox` instead of sending it. `p_kind` is a short
 code such as `sign_in_code` (`^[a-z][a-z0-9_]{1,40}$`). Tests and the
 development server read the outbox with the connection's own role (PGlite runs
-as a superuser); no application role can read it.
+as a superuser); no application role can read it. Since 0012 each call first
+deletes every message, to anyone, that is more than 30 days old (index
+`email_outbox_created_idx`), so the outbox keeps 30 days of mail for as long as
+any mail is written. There is no job runner; if no mail at all is written for a
+while, old mail waits for the next message.
 
 ### The customer's quote page (`bb_public`, through `withPublic`)
 
@@ -1333,17 +1337,17 @@ Indexes (0008): `idempotency_keys_org_created_idx` on `(org_id, created_at)`, fo
 
 ### email_outbox
 
-Mail written by the development and test mail adapter instead of sending it. Written only through app.outbox_add. Personal data: yes.
+Mail written by the mail adapter instead of sending it (the only mail mode so far). Written only through app.outbox_add, which deletes each message once it is 30 days old. Personal data: yes.
 
-| Column     | Type                                     | Null | What it holds                                                                       |
-| ---------- | ---------------------------------------- | ---- | ----------------------------------------------------------------------------------- |
-| id         | uuid (default gen_random_uuid())         | no   | The message's id. Personal data: no.                                                |
-| to_email   | text                                     | no   | Who the message is for. Personal data: yes.                                         |
-| subject    | text                                     | no   | The subject line. Personal data: yes.                                               |
-| body       | text                                     | no   | The plain-text body, which may hold a sign-in code. Personal data: yes.             |
-| kind       | text                                     | no   | What the message is, for example sign_in_code or quote_approved. Personal data: no. |
-| created_at | timestamp with time zone (default now()) | no   | When the message was written. Personal data: no.                                    |
-| sent_at    | timestamp with time zone                 | yes  | When a real sender sent it; always null for the test sink. Personal data: no.       |
+| Column     | Type                                     | Null | What it holds                                                                                     |
+| ---------- | ---------------------------------------- | ---- | ------------------------------------------------------------------------------------------------- |
+| id         | uuid (default gen_random_uuid())         | no   | The message's id. Personal data: no.                                                              |
+| to_email   | text                                     | no   | Who the message is for. Personal data: yes.                                                       |
+| subject    | text                                     | no   | The subject line. Personal data: yes.                                                             |
+| body       | text                                     | no   | The plain-text body, which may hold a sign-in code. Personal data: yes.                           |
+| kind       | text                                     | no   | What the message is, for example sign_in_code or quote_approved. Personal data: no.               |
+| created_at | timestamp with time zone (default now()) | no   | When the message was written. The message is deleted once this is 30 days old. Personal data: no. |
+| sent_at    | timestamp with time zone                 | yes  | When a real sender sent it; always null for the test sink. Personal data: no.                     |
 
 Checks:
 
@@ -1351,6 +1355,8 @@ Checks:
 - `CHECK ((kind ~ '^[a-z][a-z0-9_]{1,40}$'::text))`
 - `CHECK (((length(subject) >= 1) AND (length(subject) <= 200)))`
 - `CHECK (((length(to_email) >= 3) AND (length(to_email) <= 254)))`
+
+Indexes (0012): `email_outbox_created_idx` on `(created_at)`, for deleting mail once it is 30 days old.
 
 ### files
 
