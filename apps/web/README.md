@@ -279,7 +279,13 @@ Rules that must hold:
 - The customer's page never looks at the session, so it is the same for
   anyone who opens it.
 - A customer can never approve a replaced version: starting a new version,
-  declining and cancelling turn the links off.
+  declining and cancelling turn the links off, and the database's approve
+  function takes the same lock on the quote that `lockQuote` takes, then
+  refuses a replaced version or a quote that is not open. Keep every change to
+  a sent quote behind `lockQuote`, or that turn-taking is lost.
+- Times on the customer's page are in the shop's own time zone with the zone
+  named (`shopTimeZone` from `readPublicQuote`), on the server and in the
+  approve form alike, never the viewer's.
 - Making a job (the next slice): an approved quote has status `approved`.
   If the customer approved, `approvals` has the row for the approved version
   (`quote_version_id`, typed name, time). If the maker marked it approved by

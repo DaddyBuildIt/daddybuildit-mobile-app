@@ -436,9 +436,31 @@ describe("saving a draft", () => {
       expect((await f({ unitCostCents: 12.5 }))["materials.0.unitCostCents"]).toBe(
         "The cost of one unit must be whole cents.",
       );
-      expect((await f({ wastePercent: 1000 }))["materials.0.wastePercent"]).toContain(
-        "at most 999",
+      expect((await f({ wastePercent: 1000.5 }))["materials.0.wastePercent"]).toContain(
+        "at most 1,000 percent",
       );
+    });
+
+    it("takes the most waste the pricing engine allows, 1000 percent, and stores it", async () => {
+      const quote = await makeQuote(a);
+      const materials = [{ ...line, wastePercent: 1000 }];
+      // The screen's price is for 10% waste: refused, and told the new price.
+      const stale = await put(a, quote.id, worked({ materials }));
+      expect(stale.status).toBe(409);
+      const { current } = await json(stale);
+      const ok = await put(
+        a,
+        quote.id,
+        worked({ materials, expectedPriceCents: current.priceCents }),
+      );
+      expect(ok.status).toBe(200);
+      const stored = await db.query<{ waste_percent: string }>(
+        `select l.waste_percent from app.quote_lines l
+           join app.quote_versions v on v.id = l.quote_version_id
+          where v.quote_id = $1 and l.kind = 'material'`,
+        [quote.id],
+      );
+      expect(stored.rows.map((r) => Number(r.waste_percent))).toEqual([1000]);
     });
 
     it("time, extras and customer lines", async () => {

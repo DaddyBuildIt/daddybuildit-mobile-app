@@ -266,7 +266,16 @@ describe("sending a quote", () => {
       depositCents: 30760,
       fingerprint: fp,
       approvedAt: null,
+      shopTimeZone: "America/New_York",
     });
+    // The zone is the shop's own setting, read when the page is opened.
+    await db.query("update app.organizations set time_zone = 'Pacific/Honolulu' where id = $1", [
+      shopA,
+    ]);
+    expect((await readPublicQuote(token))!.shopTimeZone).toBe("Pacific/Honolulu");
+    await db.query("update app.organizations set time_zone = 'America/New_York' where id = $1", [
+      shopA,
+    ]);
 
     // One event with counts and codes only.
     const ev = await db.query<{ props: unknown }>(

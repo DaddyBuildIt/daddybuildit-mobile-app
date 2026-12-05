@@ -33,6 +33,8 @@ export interface PublicQuote {
   fingerprint: string;
   linkExpiresAt: string;
   approvedAt: string | null;
+  /** The shop's time zone (an IANA name), for showing the times above the way the shop would. */
+  shopTimeZone: string;
 }
 
 /** True when the text has the shape of a link token. Says nothing about whether it works. */
@@ -66,9 +68,10 @@ export async function readPublicQuote(token: string): Promise<PublicQuote | null
         fingerprint: string;
         link_expires_at: Date;
         approved_at: Date | null;
+        shop_time_zone: string;
       }>(
         `select shop_name, quote_title, lines, total_cents, deposit_cents, payment_link,
-                consent_wording, fingerprint, link_expires_at, approved_at
+                consent_wording, fingerprint, link_expires_at, approved_at, shop_time_zone
            from app.public_quote_by_token_hash($1)`,
         [sha256Hex(token)],
       );
@@ -95,6 +98,7 @@ export async function readPublicQuote(token: string): Promise<PublicQuote | null
     fingerprint: row.fingerprint,
     linkExpiresAt: row.link_expires_at.toISOString(),
     approvedAt: row.approved_at ? row.approved_at.toISOString() : null,
+    shopTimeZone: row.shop_time_zone,
   };
 }
 

@@ -8,12 +8,6 @@ import { ApproveForm } from "./ApproveForm";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Times on this page. The customer's copy does not carry the shop's time
- * zone, so times are shown in US Eastern Time with the zone named.
- */
-const ZONE = "America/New_York";
-
 function hostOf(link: string): string {
   try {
     return new URL(link).hostname;
@@ -36,6 +30,9 @@ export default async function CustomerQuotePage({
   const { token } = await params;
   const quote = await readPublicQuote(token);
   if (!quote) notFound();
+  // Times are shown in the shop's own time zone, with the zone named, so the
+  // shop and the customer read the same clock wherever the customer is.
+  const zone = quote.shopTimeZone;
 
   return (
     <div className="stack">
@@ -51,7 +48,7 @@ export default async function CustomerQuotePage({
       {quote.approvedAt ? (
         <section className="bb-card" aria-labelledby="approved-heading">
           <h2 id="approved-heading">Approved</h2>
-          <p role="status">You approved this quote on {formatWithZone(quote.approvedAt, ZONE)}.</p>
+          <p role="status">You approved this quote on {formatWithZone(quote.approvedAt, zone)}.</p>
         </section>
       ) : (
         <section className="bb-card" aria-labelledby="approve-heading">
@@ -61,8 +58,9 @@ export default async function CustomerQuotePage({
             fingerprint={quote.fingerprint}
             wording={quote.approvalWording}
             recordedNote={RECORDED_NOTE}
+            timeZone={zone}
           />
-          <p className="bb-help">This link works until {formatDay(quote.linkExpiresAt, ZONE)}.</p>
+          <p className="bb-help">This link works until {formatDay(quote.linkExpiresAt, zone)}.</p>
         </section>
       )}
 

@@ -36,7 +36,8 @@ export const QUOTE_LIMITS = {
   /** Minutes on one labour line (the engine allows more; this is about 19 years of work). */
   minutes: 10_000_000,
   quantity: 1_000_000,
-  wastePercent: 999,
+  /** The same as the pricing engine and the database: 0 to 1000 percent. */
+  wastePercent: 1000,
 } as const;
 
 /** One line of "what you get", as the maker wrote it. Never a price or a cost. */

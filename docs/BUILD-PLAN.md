@@ -64,12 +64,11 @@ web address, Stripe) needs his yes, because each costs money or an account.
   same lock on the quote that the maker's changes take, and refuses a version
   that has been replaced or a quote that is no longer open. Proven with two
   connections at the same moment on a real Postgres server.
-- Half done 2026-12-05 (migration 0006): the function behind the customer's
-  page now gives the shop's time zone. The page itself still shows US Eastern
-  Time until the web app uses it.
-- Done 2026-12-05 (migration 0006): the waste column holds what the pricing
-  engine allows (0 to 1000 percent). The quote form still stops at 999 until
-  the web app is changed to match.
+- Done 2026-12-05 (migration 0006 and the customer's page): times on the
+  customer's page are shown in the shop's own time zone, with the zone named,
+  wherever the customer is.
+- Done 2026-12-05 (migration 0006 and the quote form): waste is 0 to 1000
+  percent in the pricing engine, the quote form, the API and the database.
 - The customer's link has its token in the web address, so the host's request
   logs will hold it. When hosting is chosen, keep `/q/` paths out of logs or
   treat those logs as private.

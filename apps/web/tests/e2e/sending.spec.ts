@@ -35,8 +35,8 @@ const api = async (
 };
 
 /** A new shop at the worked example's rate ($71.04 an hour), signed in in `page`. */
-async function freshShop(page: Page, label: string) {
-  await signIn(page.request, uniqueEmail(label), { shopName: `${label} Demo Joinery` });
+async function freshShop(page: Page, label: string, timeZone?: string) {
+  await signIn(page.request, uniqueEmail(label), { shopName: `${label} Demo Joinery`, timeZone });
   await api(
     page,
     "put",
@@ -338,6 +338,31 @@ test.describe("sending a quote", () => {
     await page.reload();
     await expect(page.getByText(/Marked approved by Demo Maker on/)).toBeVisible();
     await expect(page.getByRole("button", { name: "They said yes in person" })).toHaveCount(0);
+  });
+
+  test("the customer's page shows times in the shop's own time zone, wherever the customer is", async ({
+    page,
+    browser,
+  }) => {
+    // A shop in Hawaii (no daylight saving, so always HST); a customer whose phone is in Tokyo.
+    await freshShop(page, "zone", "Pacific/Honolulu");
+    const url = await sendFromScreen(page, await draft(page, "Koa side table"));
+    const context = await browser.newContext({ timezoneId: "Asia/Tokyo" });
+    const c = await context.newPage();
+    await c.goto(url);
+    await c.getByLabel("Your name").fill("Pat Example");
+    await c.getByRole("button", { name: "Approve" }).click();
+    // Written by the page's script, on the customer's phone.
+    const said = c.getByText(/You approved this quote on/);
+    await expect(said).toBeVisible();
+    await expect(said).toContainText(/\d{1,2}:\d{2}\s[AP]M HST\./);
+    // Written by the server, after a reload.
+    await c.reload();
+    await expect(c.getByRole("heading", { name: "Approved" })).toBeVisible();
+    await expect(c.getByText(/You approved this quote on/)).toContainText(
+      /\d{1,2}:\d{2}\s[AP]M HST\./,
+    );
+    await context.close();
   });
 
   test("the shop's payment link: https only, and shown to the customer with the deposit", async ({

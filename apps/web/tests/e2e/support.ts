@@ -132,7 +132,7 @@ export async function readCode(request: APIRequestContext, email: string): Promi
 export async function signIn(
   request: APIRequestContext,
   email: string,
-  options: { shopName?: string } = {},
+  options: { shopName?: string; timeZone?: string } = {},
 ): Promise<void> {
   const asked = await request.post("/api/v1/auth/request-code", {
     headers: SAME_ORIGIN,
@@ -148,7 +148,11 @@ export async function signIn(
   if (options.shopName) {
     const shop = await request.post("/api/v1/shops", {
       headers: SAME_ORIGIN,
-      data: { shopName: options.shopName, yourName: "Demo Maker", timeZone: "America/New_York" },
+      data: {
+        shopName: options.shopName,
+        yourName: "Demo Maker",
+        timeZone: options.timeZone ?? "America/New_York",
+      },
     });
     expect(shop.status(), "create shop").toBe(201);
   }
