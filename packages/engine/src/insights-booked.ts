@@ -24,6 +24,11 @@ export interface BookedJob {
 export interface WorkBookedInput {
   /** Open and in-progress jobs. */
   jobs: BookedJob[];
+  /**
+   * Jobs that are done but not yet closed out. Their work is finished, so only
+   * their money counts. Left out means none.
+   */
+  finishedJobs?: BookedJob[];
   /** Approved quotes that have no job yet. */
   approvedQuotesMinutes: number[];
   /** Minutes logged in each recent week, any order. Normally 4 weeks. */
@@ -41,6 +46,10 @@ export interface WorkBookedResult {
   weeksBooked: number | null;
   /** Price minus the deposit received, over open and in-progress jobs, never below zero per job. */
   moneyToComeCents: number;
+  /** How many jobs are done but not yet closed out. */
+  finishedJobs: number;
+  /** Price minus the deposit received over those finished jobs, never below zero per job. A line of its own. */
+  finishedMoneyToComeCents: number;
 }
 
 const WHOLE_MINUTES_MAX = 100_000_000;
@@ -58,6 +67,15 @@ export function computeWorkBooked(input: WorkBookedInput): WorkBookedResult {
     const deposit = readCents(j.depositReceivedCents, `${f}.depositReceivedCents`);
     if (quoted > logged) booked += quoted - logged;
     if (price > deposit) toCome += price - deposit;
+  });
+  let finishedToCome = 0n;
+  const finished = o.finishedJobs === undefined ? [] : requireArray(o.finishedJobs, "finishedJobs");
+  finished.forEach((raw, i) => {
+    const f = `finishedJobs[${i}]`;
+    const j = requireObject(raw, f);
+    const price = readCents(j.priceCents, `${f}.priceCents`);
+    const deposit = readCents(j.depositReceivedCents, `${f}.depositReceivedCents`);
+    if (price > deposit) finishedToCome += price - deposit;
   });
   requireArray(o.approvedQuotesMinutes, "approvedQuotesMinutes").forEach((m, i) => {
     booked += readWhole(m, `approvedQuotesMinutes[${i}]`, WHOLE_MINUTES_MAX);
@@ -77,5 +95,7 @@ export function computeWorkBooked(input: WorkBookedInput): WorkBookedResult {
     paceHoursPerWeek: scaledToNumber(pace, 2, "hours"),
     weeksBooked: weeksBooked === null ? null : scaledToNumber(weeksBooked, 1, "weeks"),
     moneyToComeCents: toSafe(toCome, "money to come"),
+    finishedJobs: finished.length,
+    finishedMoneyToComeCents: toSafe(finishedToCome, "money to come on finished jobs"),
   };
 }

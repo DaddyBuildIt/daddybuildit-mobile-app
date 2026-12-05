@@ -97,3 +97,23 @@ export {
   type ShopRateCheckResult,
 } from "./insights-rate";
 export { scaleBars } from "./insights-bars";
+export {
+  computeFollowUps,
+  computeThisWeek,
+  FOLLOW_UP_AFTER_DAYS,
+  type FollowUp,
+  type FollowUpsResult,
+  type ThisWeekInput,
+  type ThisWeekResult,
+  type WaitingQuote,
+} from "./insights-today";
+export {
+  computeCustomerHistory,
+  type CustomerHistoryInput,
+  type CustomerHistoryResult,
+  type CustomerJob,
+  type CustomerJobRow,
+  type CustomerQuote,
+  type CustomerQuoteOutcome,
+  type CustomerQuoteRow,
+} from "./insights-customer";
