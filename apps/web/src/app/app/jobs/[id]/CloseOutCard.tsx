@@ -6,7 +6,9 @@ import { apiPost } from "@/lib/api-client";
 import type { CloseoutView, KindLessons } from "@/lib/closeout";
 import { openChange } from "@/lib/change-orders";
 import type { JobDetail } from "@/lib/jobs";
+import { OVER_OPTIONS } from "@/lib/facts";
 import { useIdempotencyKey } from "@/lib/use-idempotency-key";
+import { FactPick } from "../../FactPick";
 import { CloseoutNumbers } from "./CloseoutNumbers";
 import type { JobEnv } from "./env";
 
@@ -22,12 +24,17 @@ export function CloseOutCard({ env }: { env: JobEnv }) {
   const [reviewing, setReviewing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string>();
+  // Why it ran over: optional, "" when nothing is chosen.
+  const [overReason, setOverReason] = useState("");
   const key = useIdempotencyKey();
 
   if (job.status !== "done" || !job.progress) return null;
 
   const timerHere = timer.running?.jobId === job.id;
   const change = openChange(job.changeOrders);
+  // The same two figures the review shows: all stages together, logged against quoted.
+  const ranOver =
+    job.progress.closeout.totalActualMinutes > job.progress.closeout.totalQuotedMinutes;
   const blocked = waiting.length > 0 || timerHere || change !== null;
 
   async function confirm() {
@@ -35,8 +42,8 @@ export function CloseOutCard({ env }: { env: JobEnv }) {
     setProblem(undefined);
     const res = await apiPost<{ job: JobDetail; closeout: CloseoutView; lessons: KindLessons }>(
       `/api/v1/jobs/${job.id}/close-out`,
-      {},
-      { idempotencyKey: key.keyFor({ job: job.id }) },
+      ranOver && overReason !== "" ? { overReason } : {},
+      { idempotencyKey: key.keyFor({ job: job.id, overReason: ranOver ? overReason : "" }) },
     );
     setBusy(false);
     if (!res.ok) return setProblem(res.error.message);
@@ -80,6 +87,16 @@ export function CloseOutCard({ env }: { env: JobEnv }) {
                   ? "This job has a change you have not sent. Send it or drop it before you close out."
                   : "A change to this job is waiting on your customer. Wait for their answer, or drop the change, before you close out."}
               </Notice>
+            ) : null}
+            {ranOver ? (
+              <FactPick
+                legend="Why did it run over?"
+                name="overReason"
+                options={OVER_OPTIONS}
+                value={overReason}
+                onChange={setOverReason}
+                disabled={busy}
+              />
             ) : null}
             <Notice tone="warning">
               Closing out cannot be undone. After this, no time, expenses or deposit can change on

@@ -15,6 +15,7 @@ import {
   type Period,
   type ShopRateCheckView,
 } from "@/lib/numbers";
+import { followUpOpenedNote } from "@/lib/facts";
 import { ButtonLink, Card, LinkList } from "@/ui";
 import { Figure, Figures } from "./Parts";
 import s from "./numbers.module.css";
@@ -138,7 +139,7 @@ export function QuotesSection({
                   id: q.id,
                   href: `/app/quotes/${q.id}`,
                   label: q.title,
-                  detail: `${q.customerName ?? "No customer"}. ${waitedText(q.daysWaiting)}.`,
+                  detail: `${q.customerName ?? "No customer"}. ${waitedText(q.daysWaiting)}. ${followUpOpenedNote(q)}.`,
                   aside: <span>{formatCents(q.priceCents)}</span>,
                 }))}
               />

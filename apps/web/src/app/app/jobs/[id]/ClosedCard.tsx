@@ -3,6 +3,7 @@
 import { formatCents } from "@benchbook/engine";
 import { Card, Notice, StatusChip } from "@/ui";
 import { perHourText } from "@/lib/closeout";
+import { overLabel } from "@/lib/facts";
 import { formatWithZone } from "@/lib/format-time";
 import { CloseoutNumbers } from "./CloseoutNumbers";
 import type { JobEnv } from "./env";
@@ -33,6 +34,11 @@ export function ClosedCard({ env }: { env: JobEnv }) {
           Closed on {formatWithZone(closeout.closedAt, timeZone)}. This is kept exactly as it was
           when you closed it. Nothing here can be changed.
         </p>
+        {overLabel(closeout.overReason) ? (
+          <p>
+            Why it ran over: <strong>{overLabel(closeout.overReason)}</strong>
+          </p>
+        ) : null}
         {snapshot ? (
           <CloseoutNumbers numbers={snapshot} label="Close-out" />
         ) : (

@@ -799,6 +799,32 @@ every code in its fixed order, zeros included:
 - `sources`: `{ bySource: [{ source, won, lost, wonValueCents, winRatePercent }], noSource }`.
   Win rate is won over won plus lost, whole percent, null with neither.
 
+**The screens** (slice 13c, screens). The words for every code are in
+`src/lib/facts.ts` (`LOST_LABELS`, `OVER_LABELS`, `SOURCE_LABELS`), and
+`tests/unit/facts.test.ts` proves each engine list and its labels match. Each
+question is the optional `FactPick` (`src/app/app/FactPick.tsx`): one row of
+choices, nothing chosen, a "Clear my choice" button, never required.
+
+- Quote page (`SentQuote.tsx`): "They said no" asks "Why did they say no?" and
+  sends `lostReason` only with the declined outcome; the saved reason shows under
+  "Marked declined". The Links card adds one line from `opened` ("Opened 3
+  times. Last opened Dec 3, 2026, 4:10 PM." or "Not opened yet."), only when the
+  quote has a link.
+- Close-out (`CloseOutCard.tsx`, `ClosedCard.tsx`): "Why did it run over?" is
+  asked only when logged minutes over all stages are more than the quoted ones,
+  and sent as `overReason`; a closed job shows the saved reason.
+- Customers (`CustomerEditor.tsx`, the customer page): "Where did they come
+  from?" is sent as `source` (null when cleared); the customer's page shows it.
+- Your numbers (`more/numbers/FactsSections.tsx`): "Why quotes were lost", "Why
+  jobs ran over" and "Where your work comes from", after "How quotes end" and
+  before "Work booked", all following the period picker. "Quotes to follow up"
+  adds a note per quote from `opened` and `daysSinceOpened` ("Opened 2 days ago,
+  no answer yet", "Opened today", "Not opened yet"). The Today strip shows counts
+  only, so it carries no per-quote note.
+
+The screen tests are `tests/unit/facts.test.ts`, `tests/unit/facts-screens.test.tsx`
+and the browser spec `tests/e2e/facts.spec.ts`.
+
 The export carries the new columns. Deleting a shop removes them with its rows.
 The route tests are `tests/unit/server/facts.test.ts`; the database's are
 `packages/db/test/facts.test.ts`; the engine's worked examples are

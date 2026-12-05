@@ -4,9 +4,11 @@ import { useState, type FormEvent } from "react";
 import { Button, ButtonLink, ButtonRow, Notice, Sheet, TextArea, TextInput } from "@/ui";
 import { apiDelete, apiPatch, apiPost } from "@/lib/api-client";
 import { CUSTOMER_LIMITS, type CustomerView } from "@/lib/customers";
+import { SOURCE_OPTIONS } from "@/lib/facts";
 import { useIdempotencyKey } from "@/lib/use-idempotency-key";
+import { FactPick } from "../../FactPick";
 
-type Field = "name" | "email" | "phone" | "note";
+type Field = "name" | "email" | "phone" | "note" | "source";
 
 /** Add a customer (`customer` is null) or change or delete one. */
 export function CustomerEditor({
@@ -23,6 +25,8 @@ export function CustomerEditor({
     email: customer?.email ?? "",
     phone: customer?.phone ?? "",
     note: customer?.note ?? "",
+    // Where they came from: "" when nothing is chosen.
+    source: customer?.source ?? "",
   });
   const [errors, setErrors] = useState<Partial<Record<Field, string>>>({});
   const [problem, setProblem] = useState<string>();
@@ -43,10 +47,12 @@ export function CustomerEditor({
       return;
     }
     setBusy(true);
+    // A cleared choice is sent as null, which clears it on the customer.
+    const body = { ...values, source: values.source === "" ? null : values.source };
     const res = customer
-      ? await apiPatch<{ customer: CustomerView }>(`/api/v1/customers/${customer.id}`, values)
-      : await apiPost<{ customer: CustomerView }>("/api/v1/customers", values, {
-          idempotencyKey: key.keyFor(values),
+      ? await apiPatch<{ customer: CustomerView }>(`/api/v1/customers/${customer.id}`, body)
+      : await apiPost<{ customer: CustomerView }>("/api/v1/customers", body, {
+          idempotencyKey: key.keyFor(body),
         });
     setBusy(false);
     if (!res.ok) {
@@ -113,6 +119,13 @@ export function CustomerEditor({
           value={values.note}
           onValueChange={set("note")}
           error={errors.note}
+        />
+        <FactPick
+          legend="Where did they come from?"
+          name="customerSource"
+          options={SOURCE_OPTIONS}
+          value={values.source}
+          onChange={set("source")}
         />
         <Button type="submit" block loading={busy && !confirming}>
           {customer ? "Save changes" : "Add this customer"}
