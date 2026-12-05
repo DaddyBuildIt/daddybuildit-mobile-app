@@ -247,6 +247,8 @@ describe("GET /api/v1/numbers/today", () => {
       waiting: { count: 0, valueCents: 0 },
       followUps: { count: 0, valueCents: 0 },
       finished: { count: 0, firstJobId: null },
+      nearQuoted: { count: 0, firstJobId: null },
+      changeFollowUps: { count: 0, differenceCents: 0, firstJobId: null },
       hourPaid: null,
     });
   });
@@ -494,7 +496,7 @@ describe("GET /api/v1/customers/[id]/history", () => {
 });
 
 describe("a change to a job that is out with the customer", () => {
-  it("is not a waiting quote or a follow-up, and the customer's history keeps the quote won at the job's price", async () => {
+  it("is not a waiting quote or a quote to follow up, and the customer's history keeps the quote won at the job's price", async () => {
     const token = await newShop("fir.today@example.com", "Fir Today Shop");
     const customer = await newCustomer(token, "Oak Lane Books");
     const quoteId = await sentQuote(token, "Shop counter", null, customer);
@@ -525,11 +527,16 @@ describe("a change to a job that is out with the customer", () => {
       headers: key(),
     });
     expect(sent.status).toBe(201);
-    // Out with the customer for a week: still not a quote waiting, and not a follow-up.
+    // Out with the customer for a week: still not a quote waiting, and not a quote to follow up.
+    // (It is a change to follow up, which has its own fields: see numbers-watch.test.ts.)
     await sentDaysAgo(quoteId, 7);
-    expect(await today(token)).toEqual(before);
+    const { changeFollowUps, ...after } = await today(token);
+    const { changeFollowUps: changesBefore, ...beforeRest } = before;
+    expect(changesBefore.count).toBe(0);
+    expect(changeFollowUps).toMatchObject({ count: 1, firstJobId: jobId });
+    expect(after).toEqual(beforeRest);
     expect((await numbers(token)).followUps).toMatchObject({ count: 0, valueCents: 0 });
-    expect(JSON.stringify((await numbers(token)).followUps)).not.toContain("Shop counter");
+    expect(JSON.stringify((await numbers(token)).followUps.quotes)).not.toContain("Shop counter");
     const waiting = (await json(await history(token, customer))).history;
     expect([waiting.won, waiting.waiting]).toEqual([1, 0]);
     expect(waiting.quotes).toHaveLength(1);

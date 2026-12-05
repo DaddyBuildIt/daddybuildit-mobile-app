@@ -26,6 +26,7 @@ import {
   Working,
 } from "@/ui";
 import { apiDelete, apiPut } from "@/lib/api-client";
+import { JobsLikeThis } from "./JobsLikeThis";
 import {
   applyLessons,
   describeChange,
@@ -345,6 +346,8 @@ export function QuoteBuilder({
           </p>
         </div>
       </Card>
+
+      <JobsLikeThis kindId={form.jobTypeId} />
 
       <Card title="Materials">
         <div className="stack">

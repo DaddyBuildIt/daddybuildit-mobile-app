@@ -105,15 +105,28 @@ export {
 } from "./insights-rate";
 export { scaleBars } from "./insights-bars";
 export {
+  computeChangeFollowUps,
   computeFollowUps,
   computeThisWeek,
   FOLLOW_UP_AFTER_DAYS,
+  type ChangeFollowUp,
+  type ChangeFollowUpsResult,
+  type WaitingChange,
   type FollowUp,
   type FollowUpsResult,
   type ThisWeekInput,
   type ThisWeekResult,
   type WaitingQuote,
 } from "./insights-today";
+export {
+  computeNearQuoted,
+  NEAR_QUOTED_PERCENT,
+  stageUse,
+  type NearQuotedResult,
+  type NearStage,
+  type StageUse,
+  type WatchedJob,
+} from "./insights-watch";
 export {
   computeCustomerHistory,
   type CustomerHistoryInput,

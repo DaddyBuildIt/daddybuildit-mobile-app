@@ -1,8 +1,10 @@
 import type {
+  ChangeFollowUp,
   ClosedJobsResult,
   FollowUp,
   QuoteOutcomesResult,
   ShopRateCheckResult,
+  VersusRate,
   WorkBookedResult,
 } from "@benchbook/engine";
 
@@ -38,11 +40,38 @@ export interface FollowUpView extends FollowUp {
   customerName: string | null;
 }
 
+/** A change to a job that has waited on the customer: it links to the job, not the quote. */
+export interface ChangeFollowUpView extends ChangeFollowUp {
+  /** The job's title. */
+  title: string;
+  customerName: string | null;
+}
+
 export interface FollowUpsView {
+  /** Quotes only. A change to a job is listed in `changes`. */
   count: number;
+  /** Quotes only: a change's money is never added here. */
   valueCents: number;
   /** Oldest first. */
   quotes: FollowUpView[];
+  /** Changes to a job out with the customer for more than 5 days, oldest first. */
+  changes: ChangeFollowUpView[];
+  /** What those changes would add to (or take from) the jobs' prices. Not money waiting. */
+  changesDifferenceCents: number;
+}
+
+/** What GET /api/v1/numbers/kind/[id] sends: the closed jobs of one kind of work. */
+export interface KindNumbersView {
+  kind: { id: string; name: string };
+  shopRateCents: number | null;
+  /** Closed jobs of this kind. */
+  jobs: number;
+  jobsWithTime: number;
+  /** What an hour paid across them. Null when none has time logged. */
+  hourPaidCents: number | null;
+  versusShopRate: VersusRate | null;
+  /** The stage that lost the most minutes, null when none ran over. */
+  worstStage: { stage: string; differenceMinutes: number; percentOver: number | null } | null;
 }
 
 export type ShopRateCheckView = ShopRateCheckResult | { state: "no_rate" };

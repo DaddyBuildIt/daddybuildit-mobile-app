@@ -112,6 +112,8 @@ describe("the week on Today", () => {
       waiting: { count: 3, valueCents: 42_050 },
       followUps: { count: 2, valueCents: 35_050 },
       finished: { count: 2, firstJobId: "j2" },
+      nearQuoted: { count: 0, firstJobId: null },
+      changeFollowUps: { count: 0, differenceCents: 0, firstJobId: null },
       hourPaid: { jobs: 2, hourPaidCents: 8_800, versusShopRate: "above", shopRateCents: 7_000 },
     });
   });
@@ -131,6 +133,8 @@ describe("the week on Today", () => {
       waiting: { count: 0, valueCents: 0 },
       followUps: { count: 0, valueCents: 0 },
       finished: { count: 0, firstJobId: null },
+      nearQuoted: { count: 0, firstJobId: null },
+      changeFollowUps: { count: 0, differenceCents: 0, firstJobId: null },
       hourPaid: null,
     });
   });

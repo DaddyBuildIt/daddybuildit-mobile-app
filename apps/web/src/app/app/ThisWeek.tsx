@@ -2,6 +2,17 @@ import { FOLLOW_UP_AFTER_DAYS, formatCents, type ThisWeekResult } from "@benchbo
 import { countText, hoursText } from "@/lib/numbers";
 import { ButtonLink, Card, LinkList, StatusChip, type LinkListItem } from "@/ui";
 
+/** What a change would do to the job's price, in words. It is not money waiting. */
+function changeMoneyText(differenceCents: number, count: number): string {
+  const who = count === 1 ? "It" : "Together they";
+  if (differenceCents > 0)
+    return `${who} would add ${formatCents(differenceCents)} to the job price.`;
+  if (differenceCents < 0) {
+    return `${who} would take ${formatCents(-differenceCents)} off the job price.`;
+  }
+  return `${who} would not change the job price.`;
+}
+
 /**
  * This week, on Today: a short strip of figures, each a link to where the maker
  * acts on it. Every figure comes from the engine (`computeThisWeek`); the words
@@ -43,6 +54,24 @@ export function ThisWeek({ week }: { week: ThisWeekResult }) {
       label: `${countText(week.followUps.count, "quote", "quotes")} to follow up`,
       detail: `Sent more than ${FOLLOW_UP_AFTER_DAYS} days ago with no answer. A friendly nudge can help.`,
       aside: <span>{formatCents(week.followUps.valueCents)}</span>,
+    });
+  }
+  if (week.changeFollowUps.count > 0 && week.changeFollowUps.firstJobId) {
+    const c = week.changeFollowUps;
+    items.push({
+      id: "change-follow-up",
+      href: `/app/jobs/${c.firstJobId}`,
+      label: `${countText(c.count, "change", "changes")} to a job to follow up`,
+      detail: `Sent more than ${FOLLOW_UP_AFTER_DAYS} days ago with no answer. ${changeMoneyText(c.differenceCents, c.count)} This opens the one waiting longest.`,
+    });
+  }
+  if (week.nearQuoted.count > 0 && week.nearQuoted.firstJobId) {
+    const n = week.nearQuoted;
+    items.push({
+      id: "near-quoted",
+      href: `/app/jobs/${n.firstJobId}`,
+      label: `${countText(n.count, "job", "jobs")} close to ${n.count === 1 ? "its" : "their"} quoted time`,
+      detail: "A stage has used most of the time quoted for it. This opens the first one.",
     });
   }
   if (week.finished.count > 0 && week.finished.firstJobId) {

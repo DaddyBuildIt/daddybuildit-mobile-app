@@ -5,6 +5,7 @@ import { Card, Rows, StatusChip, type ChipTone } from "@/ui";
 import {
   gapTone,
   jobStanding,
+  nearStageText,
   moneyGapText,
   perHourText,
   standingText,
@@ -17,6 +18,7 @@ import type { JobEnv } from "./env";
 const CHIP: Record<JobStanding["state"], { tone: ChipTone; text: string }> = {
   no_time: { tone: "neutral", text: "Nothing logged yet" },
   on_track: { tone: "good", text: "On track" },
+  close: { tone: "warn", text: "Close to the quoted time" },
   over: { tone: "warn", text: "Over the quote so far" },
 };
 
@@ -35,7 +37,8 @@ export function ProgressCard({ env }: { env: JobEnv }) {
   const p = job.progress;
   if (!p) return null;
   const spent = p.actualCostCents > 0;
-  const standing = jobStanding(p, spent);
+  const running = job.status === "open" || job.status === "in_progress";
+  const standing = jobStanding(p, spent, running);
   const chip = CHIP[standing.state];
   const check = p.check;
   const done = job.status === "done";
@@ -51,6 +54,9 @@ export function ProgressCard({ env }: { env: JobEnv }) {
           <StatusChip tone={chip.tone}>{chip.text}</StatusChip>
         </div>
         <p>{standingText(standing)}</p>
+        {"near" in standing && standing.near
+          ? standing.near.map((n) => <p key={n.stage}>{nearStageText(n)}</p>)
+          : null}
         {changedBy ? (
           <p className="bb-help">
             Measured against the changed quote (version {job.versionNo}), approved
