@@ -258,3 +258,26 @@ describe("useTimer", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 });
+
+describe("useOutbox when another page is sending", () => {
+  it("looks again soon instead of leaving an entry waiting until something else triggers a send", async () => {
+    // The other page holds the sending turn once, and read its list before our entry was saved.
+    let held = true;
+    vi.stubGlobal("navigator", {
+      onLine: true,
+      locks: {
+        request: async (_n: string, _o: unknown, cb: (lock: unknown) => Promise<unknown>) => {
+          const lock = held ? null : {};
+          held = false;
+          return cb(lock);
+        },
+      },
+    });
+    await enqueue(body(1));
+    const { result } = renderHook(() => useOutbox(ME));
+    await waitFor(() => expect(result.current.waiting).toBe(1));
+    expect(fetchMock).not.toHaveBeenCalled();
+    await waitFor(() => expect(result.current.waiting).toBe(0), { timeout: 4000 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+});
