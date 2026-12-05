@@ -4,18 +4,23 @@ import { useState } from "react";
 import {
   BigNumber,
   Button,
+  ButtonRow,
   Card,
+  Checklist,
   EmptyState,
   Field,
   MoneyInput,
   Notice,
   NumberInput,
   PageHeader,
+  PickList,
   PillGroup,
+  ReorderList,
   Rows,
   Select,
   Sheet,
   StickyReadout,
+  TextArea,
   TextInput,
   Toast,
   Working,
@@ -37,6 +42,7 @@ export function KitDemo() {
     text: string;
   } | null>(null);
   const [loading, setLoading] = useState(false);
+  const [stages, setStages] = useState(["Design", "Milling", "Finish"]);
 
   return (
     <main id="main" tabIndex={-1} className="page">
@@ -72,6 +78,10 @@ export function KitDemo() {
             <Button loading>Loading</Button>
           </div>
           <Button block>Full width</Button>
+          <ButtonRow>
+            <Button variant="secondary">Edit</Button>
+            <Button variant="secondary">Archive</Button>
+          </ButtonRow>
         </div>
       </Card>
 
@@ -118,6 +128,12 @@ export function KitDemo() {
             )}
           </Field>
           <TextInput label="Disabled" disabled defaultValue="Cannot change" />
+          <TextArea label="Note" help="Only you see this." placeholder="Likes oak" />
+          <TextArea
+            label="Note with a problem"
+            error="Keep it under 2000 characters."
+            defaultValue="Too long"
+          />
         </div>
       </Card>
 
@@ -143,6 +159,49 @@ export function KitDemo() {
             ]}
           />
         </div>
+      </Card>
+
+      <Card title="Reorder list">
+        <ReorderList
+          items={stages}
+          itemKey={(s) => s}
+          itemLabel={(s) => s}
+          onMove={(from, to) =>
+            setStages((list) => {
+              const next = [...list];
+              const [moved] = next.splice(from, 1);
+              next.splice(to, 0, moved!);
+              return next;
+            })
+          }
+          onRemove={(i) => setStages((list) => list.filter((_, at) => at !== i))}
+        >
+          {(stage) => <strong>{stage}</strong>}
+        </ReorderList>
+      </Card>
+
+      <Card title="Pick list">
+        <PickList
+          label="Customers"
+          onPick={() => undefined}
+          items={[
+            { id: "1", label: "Maple Street Dental", detail: "front.desk@example.com" },
+            { id: "2", label: "Cedar Hollow Farm" },
+          ]}
+        />
+      </Card>
+
+      <Card title="Checklist">
+        <Checklist
+          items={[
+            { label: "Set your shop rate", href: "/kit", done: true },
+            {
+              label: "Add a kind of job",
+              href: "/kit",
+              help: "Like a dining table or a bookshelf.",
+            },
+          ]}
+        />
       </Card>
 
       <Card title="Numbers" dark>

@@ -19,7 +19,7 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [x] 3. `apps/web` shell: Next.js, look and feel, checks, phone-size browser tests
 - [x] 4. Phone prototype: the core loop for one shop, published as a private artifact
 - [x] 5. Sign-in (emailed one-time code), shops and members, request context
-- [ ] 6. Shop rate, kinds of job, customers
+- [x] 6. Shop rate, kinds of job, customers
 - [ ] 7. Quotes: builder, versions, send, the customer's page, approval
 - [ ] 8. Jobs: timer with no signal, time entries, expenses, deposit marked, change orders
 - [ ] 9. Close-out and suggestions
