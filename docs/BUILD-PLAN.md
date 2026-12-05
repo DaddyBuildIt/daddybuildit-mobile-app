@@ -30,15 +30,22 @@ web address, Stripe) needs his yes, because each costs money or an account.
         approved quote, the timer and time by hand, fixing an entry, expenses
         with receipt photos, the deposit marked by hand, and the job's state
   - [x] 8c. A timer page that opens with no signal (service worker)
-- [ ] 9. Close-out, suggestions and change orders
+- [x] 9. Close-out, suggestions and change orders
   - [x] 9a. Close out a job (quoted against actual, what each hour really
         paid) and the suggestions it gives for the next quote
-  - [ ] 9b. Change orders: a change to a running job, priced as a new version
+  - [x] 9b. Change orders: a change to a running job, priced as a new version
         of the job's own quote. And suggestions that hold: a lesson is judged
         against the maker's own estimate before any lesson was applied, so a
         lesson in use is not offered for removal
 - [x] 10. Export, delete account, events, audit log
 - [ ] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop
+  - [x] 11a. Security: a fresh nonce on every page and nothing inline, one
+        answer for a sign-in code that does not work, a rate-limit store that
+        can be swapped, no sign-in code kept on a real database
+  - [x] 11b. Phone housekeeping: sign-out with unsent time, fresher kept
+        jobs, a cap on receipt photos, old idempotency keys removed
+  - [ ] 11c. Accessibility pass over the newest screens and one browser run
+        of the whole core loop at phone size, from a new shop to a closed job
 - [ ] 12. Final check by a senior reviewer, and the list of what waits for the owner
 - [ ] 13. What the numbers tell the maker. The owner said on 2026-12-05 that
       the app must be "much more complete and excellent" in how data is
@@ -48,9 +55,10 @@ web address, Stripe) needs his yes, because each costs money or an account.
         work, the stage that runs over, how quotes end (won, lost, waiting),
         work booked ahead, and the shop rate checked against the hours really
         logged. Read only, from data the app already holds
-  - [ ] 13b. The same facts where the work happens: "jobs like this" in the
-        quote builder, quotes to follow up, a customer's history, this week
-        on Today
+  - [ ] 13b. The same facts where the work happens. Done: this week on
+        Today, quotes to follow up, a customer's history, and the numbers
+        screen in the phone version. Still to build: "jobs like this" in the
+        quote builder, and a warning before a job runs over
   - [ ] 13c. A few new facts collected with one tap (a new migration): when a
         customer opened a quote, why a quote was lost, why a job ran over,
         where a customer came from
@@ -103,13 +111,22 @@ web address, Stripe) needs his yes, because each costs money or an account.
   hosted database gives, found that the first migration needed a superuser;
   the migration runner now handles that and both ways pass. Still owed: a
   first run on the hosted database itself once the owner picks one.
-- The sign-in code sits in plain text in the mail outbox. That must change
-  when a real email sender is wired.
-- Rate limits are counted in memory, per server process. They need a shared
-  store before the app runs on more than one server.
-- Old idempotency keys are never removed.
-- A wrong sign-in code says how many tries are left only when a live code
-  exists, which reveals that a code was asked for in the last 10 minutes.
+- Done in part 2026-12-05: on a real database the mail outbox stores
+  `[not kept]` in place of the sign-in code; only the in-process database on
+  this machine keeps it (the browser tests read it there). Still owed: a real
+  email sender, so no code is stored anywhere.
+- Rate limits are counted in memory, per server process. The store is now
+  picked by `RATE_LIMIT_STORE` and any new store must pass the same contract
+  tests; only `memory` exists. A shared store is still owed before the app
+  runs on more than one server.
+- Done 2026-12-05: idempotency keys older than 5 days are removed, 25 at a
+  time, as requests come in. Still owed: an index on their age (the next
+  migration).
+- Done 2026-12-05: a sign-in code that does not work gets one answer (400
+  `wrong_code`, one message, no tries-left count) whether it is wrong, run
+  out, locked or never asked for. Still owed: the database does a little less
+  work when no code exists, which a careful stopwatch could tell apart (the
+  next migration makes the work the same).
 - The browser tests run in Chromium only. An iPhone (WebKit) run is still owed.
 - Done 2026-12-05 (migration 0006): a customer approving at the same moment
   the maker changes the quote. The database's approve function now takes the
@@ -126,23 +143,34 @@ web address, Stripe) needs his yes, because each costs money or an account.
   treat those logs as private.
 - Done 2026-12-05 (slice 8c): the app opens with no signal on a small timer
   page, kept on the phone by a service worker that keeps nothing personal.
-  Still open from that work: a person's unsent time entries stay on the phone
-  under their own id after they sign out (removing them would lose unsent
-  work), and the jobs kept for the timer page refresh only on load, when the
-  signal returns or when the app comes to the front.
-- Suggestions can undo themselves. A suggestion is the middle value of
-  actual time over quoted time across the closed jobs of a kind of work. Once
-  a lesson is in use, later quotes already include it, so those jobs come out
-  near 1.0 and in time the app would offer to take the lesson away again. The
-  comparison has to be against the maker's own estimate before the lesson
-  (each quote records which lessons were applied). To fix with change orders,
-  in slice 9b, with a senior check because it steers prices.
+  Done 2026-12-05 from that work: signing out with unsent time entries now
+  asks first (stay signed in, or delete them and sign out), and the jobs kept
+  for the timer page refresh after any change to a job, not only on load.
+- Done 2026-12-05 (slice 9b): suggestions hold. A lesson is judged against
+  the maker's own estimate from before any lesson (each quote now keeps the
+  minutes as typed), so a lesson in use is not offered for removal. Known
+  gap: an undecided older suggestion stays listed when that stage is later
+  judged close enough.
 - A closed job that had no time logged stores 0 for what each hour paid,
   because the column cannot be empty; the screens say "No time was logged".
-- Receipt photos: nothing limits how many photos a signed-in person can add
-  (each up to 8 MB), and a photo added but never attached to an expense stays
-  until someone removes it. Before going live: a cap for each shop and a
-  clean-up of photos no expense uses.
-- The content policy still allows inline scripts.
+- Done 2026-12-05: a job holds at most 30 receipt photos, and a photo no
+  expense uses is removed once it is 24 hours old. Still owed: the count is
+  worked from the job's expenses plus the shop's unused photos, because a
+  photo does not record its job until it is attached (the next migration adds
+  that).
+- Done 2026-12-05: the content policy allows no inline script or style.
+  Every page gets a fresh nonce, so every page is now made for each request
+  (nothing is served from a ready-made copy). That is a hosting cost to watch
+  when a host is chosen.
 - `packages/db/src/migrate.ts` finds its folder in a way the web build cannot
   bundle; a small build-time loader in `apps/web/scripts` works around it.
+- One browser test of the offline timer ("sends exactly once when the signal
+  returns") fails about 1 run in 15 on a busy machine: one saved entry is
+  sent and the other still shows as waiting after 10 seconds. It looks like a
+  timing race in the outbox's send. To find and fix, not to loosen.
+- A change to a job that has waited on the customer for more than 5 days
+  gets no nudge yet (waiting quotes do).
+- The phone version has no way to mark a quote lost, so its numbers screen
+  shows no lost count and no win rate.
+- `server/jobs/store.ts` and `server/jobs/change-orders.ts` import each
+  other. It works; untangle it when either next changes.
