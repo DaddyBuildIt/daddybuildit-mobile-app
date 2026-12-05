@@ -1,5 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import {
+  createPgDb,
   createPgliteDb,
   migrate,
   seedDemo,
@@ -8,9 +9,60 @@ import {
   type DemoSeed,
 } from "../src/index";
 
-/** A new in-memory database with every migration applied. */
+/**
+ * When set, the tests run on a real Postgres server instead of PGlite. It is
+ * the address of a throwaway server the tests may create databases on, as a
+ * login that may create databases and roles (README "Running the tests on a
+ * real Postgres server"). Never point it at a server that holds real data.
+ */
+export const REAL_SERVER_URL = process.env.BB_TEST_PG_URL || undefined;
+
+/** The address of one database on the real server. */
+export function realDatabaseUrl(serverUrl: string, database: string, user?: string): string {
+  const url = new URL(serverUrl);
+  url.pathname = `/${database}`;
+  if (user) {
+    url.username = user;
+    url.password = "";
+  }
+  return url.toString();
+}
+
+async function onServer(serverUrl: string, sql: string): Promise<void> {
+  const admin = createPgDb(serverUrl, { max: 1 });
+  try {
+    await admin.exec(sql);
+  } finally {
+    await admin.close();
+  }
+}
+
+/** A new, empty database on the real server, dropped again when closed. */
+async function freshRealDb(serverUrl: string): Promise<DbConnection & { database: string }> {
+  const database = `bb_test_${randomBytes(8).toString("hex")}`;
+  await onServer(serverUrl, `create database ${database}`);
+  const db = createPgDb(realDatabaseUrl(serverUrl, database), { max: 4 });
+  return {
+    driver: db.driver,
+    database,
+    query: db.query,
+    exec: db.exec,
+    tx: db.tx,
+    close: async () => {
+      await db.close();
+      await onServer(serverUrl, `drop database if exists ${database} with (force)`);
+    },
+  };
+}
+
+/** A new, empty database with no migration applied. */
+export async function emptyDb(): Promise<DbConnection> {
+  return REAL_SERVER_URL ? freshRealDb(REAL_SERVER_URL) : createPgliteDb();
+}
+
+/** A new database with every migration applied (in memory unless BB_TEST_PG_URL is set). */
 export async function freshDb(): Promise<DbConnection> {
-  const db = await createPgliteDb();
+  const db = await emptyDb();
   await migrate(db);
   return db;
 }

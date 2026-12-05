@@ -1,9 +1,10 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { createPgliteDb, listMigrations, migrate, type DbConnection } from "../src/index";
+import { listMigrations, migrate, type DbConnection } from "../src/index";
 import {
   appTables,
   APP_ROLES,
   count,
+  emptyDb,
   foreignKeys,
   freshDb,
   NO_SHOP_TABLES,
@@ -25,7 +26,7 @@ afterAll(async () => {
 
 describe("the migrations", () => {
   it("build the schema from nothing, and a second run changes nothing", async () => {
-    const empty = await createPgliteDb();
+    const empty = await emptyDb();
     try {
       const first = await migrate(empty);
       expect(first.applied).toEqual(listMigrations().map((m) => m.name));

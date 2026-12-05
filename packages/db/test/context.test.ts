@@ -7,7 +7,7 @@ import {
   type DbConnection,
   type DemoSeed,
 } from "../src/index";
-import { one, seededDb } from "./helpers";
+import { one, REAL_SERVER_URL, seededDb } from "./helpers";
 
 /** How a request runs: one transaction, the right role, and back to normal after. */
 
@@ -89,12 +89,17 @@ describe("withUser, withPublic and withAuth", () => {
   });
 });
 
-describe("the PGlite connection", () => {
-  it("refuses to be used from inside its own transaction instead of hanging", async () => {
-    await expect(db.tx(async () => db.query("select 1"))).rejects.toThrow(
-      /inside its own transaction/,
-    );
-  });
+describe("the connection", () => {
+  // PGlite is one connection, so re-entry would wait forever. A real server
+  // gives the inner call another pooled connection, so there is nothing to refuse.
+  it.skipIf(REAL_SERVER_URL)(
+    "on PGlite, refuses to be used from inside its own transaction instead of hanging",
+    async () => {
+      await expect(db.tx(async () => db.query("select 1"))).rejects.toThrow(
+        /inside its own transaction/,
+      );
+    },
+  );
 
   it("rolls back a transaction whose error was swallowed, instead of silently committing", async () => {
     await expect(
