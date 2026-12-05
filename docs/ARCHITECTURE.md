@@ -69,7 +69,9 @@ Rules:
   - profit per hour = (price - actual materials - actual extras) / actual hours
   - suggestion: for one kind of job with at least three closed jobs, the median
     of (actual minutes / quoted minutes) per stage, clamped to set limits,
-    returned with the ids of the jobs behind it
+    returned with the ids of the jobs behind it. A job counts toward a stage
+    only when it quoted that stage and logged time on it; a job with no time
+    logged on a stage is left out of that stage and listed as left out
 - Units are explicit (each, board foot, square foot, linear foot, hour,
   minute). Conversions live in one table.
 - Every result carries its working: an ordered list of plain steps

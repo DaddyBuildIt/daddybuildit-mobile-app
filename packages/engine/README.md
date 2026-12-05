@@ -40,8 +40,9 @@ a single HTML page.
   not by adding floats. The engine reads a number's own shortest decimal form, so `0.1`
   is exactly one tenth.
 - **Money input limit:** each amount is at most `MAX_INPUT_CENTS` = 100,000,000,000
-  ($1,000,000,000.00). Every output is checked to be a safe integer; anything larger
-  throws `RESULT_TOO_LARGE`.
+  ($1,000,000,000.00). A quote whose final price would be over that throws
+  `MONEY_TOO_LARGE`, so any quote price can be passed to the close-out and the job check.
+  Every output is checked to be a safe integer; anything larger throws `RESULT_TOO_LARGE`.
 - **Never NaN or Infinity.** Every invalid input throws `EngineError`. Where a number does
   not exist (a margin when the price is $0.00, profit per hour with no hours logged), the
   field is `null` and the working says why.
@@ -111,7 +112,7 @@ function isEngineError(value: unknown): value is EngineError;
 | `NOT_A_NUMBER`        | NaN, Infinity, or a non-number (a number written as text is refused)              |
 | `NEGATIVE_MONEY`      | A money amount below zero (also `"-5"` in `parseMoneyToCents`)                    |
 | `NON_INTEGER_CENTS`   | A money amount that is not whole cents                                            |
-| `MONEY_TOO_LARGE`     | A money amount over $1,000,000,000.00                                             |
+| `MONEY_TOO_LARGE`     | A money amount, or a quote's final price, over $1,000,000,000.00                  |
 | `NEGATIVE_NUMBER`     | A quantity, percent, minutes, hours or multiplier below zero                      |
 | `TOO_MANY_DECIMALS`   | Over 3 places in a quantity, over 2 in a percent, over 2 in money text            |
 | `OUT_OF_RANGE`        | Over a limit: 52 weeks, 168 hours a week, 100% billable, fee or deposit over 100% |
@@ -126,7 +127,7 @@ function isEngineError(value: unknown): value is EngineError;
 | `INVALID_TEXT`        | `parseMoneyToCents` given something that is not a string                          |
 | `EMPTY_TEXT`          | `parseMoneyToCents` given blank text                                              |
 | `INVALID_MONEY_TEXT`  | Text that is not a money amount                                                   |
-| `INVALID_OPTION`      | A bad option to `suggestMultipliers`                                              |
+| `INVALID_OPTION`      | Any bad option value for `suggestMultipliers` (`field` names the option)          |
 | `RESULT_TOO_LARGE`    | A result too large to hold exactly as a JavaScript number                         |
 
 Other limits: quantity at most 1,000,000; minutes on one line or stage at most
@@ -277,7 +278,9 @@ Line formulas (each rounded half up to the cent, once):
 - labour line = minutes / 60 x shop rate
 - extra line = its amount
 
-`profitCents` is never below 0 and `priceCents` is never below `costCents`.
+`profitCents` is never below 0 and `priceCents` is never below `costCents`. A final price
+over $1,000,000,000.00 throws `MONEY_TOO_LARGE` (field `"price"`); a line or total too large
+to hold exactly throws `RESULT_TOO_LARGE` first.
 
 ```ts
 const q = computeQuote({
@@ -382,9 +385,9 @@ interface ClosedJob {
 }
 interface SuggestOptions {
   kind?: string; // only jobs of this kind; left out = all jobs given are one kind
-  minJobs?: number; // whole number, at least 1; default 3
+  minJobs?: number; // whole number, at least 1, at most 1,000,000; default 3
   minMultiplier?: number; // default 0.5, up to 3 places
-  maxMultiplier?: number; // default 3, up to 3 places
+  maxMultiplier?: number; // default 3, up to 3 places, at most 1,000; not below minMultiplier
 }
 interface StageSuggestion {
   stage: string;
@@ -393,11 +396,13 @@ interface StageSuggestion {
   clamped: boolean; // true when held to a limit
   jobIds: string[]; // the jobs behind it, in the order given
   ratios: number[]; // each job's actual / quoted, same order as jobIds, 3 places
+  skippedJobIds: string[]; // quoted the stage but logged no time on it: left out (1.0.1)
 }
 interface StageWithTooFewJobs {
   stage: string;
-  jobIds: string[];
-  jobCount: number;
+  jobIds: string[]; // jobs that quoted the stage and logged time on it
+  jobCount: number; // jobIds.length, fewer than minJobs (can be 0)
+  skippedJobIds: string[]; // quoted the stage but logged no time on it: left out (1.0.1)
 }
 interface SuggestResult {
   kind: string | null;
@@ -410,11 +415,20 @@ interface SuggestResult {
 }
 ```
 
-For each stage, the jobs that **quoted** it (more than 0 minutes) count. Missing actual
-minutes count as 0. With at least `minJobs` such jobs, the multiplier is the median of
+For each stage, a job counts only when it **quoted** the stage (more than 0 minutes) **and
+logged time** on it (more than 0 actual minutes). A job that quoted the stage with no time
+logged (0, or the stage missing from its actual minutes) is left out, because the time was
+most likely not recorded, and a ratio of 0 would tell the maker to quote less. Those jobs
+are listed in `skippedJobIds` and named in the working ("left out because no time was
+logged: B, C"). With at least `minJobs` counted jobs, the multiplier is the median of
 actual / quoted (with an even count, halfway between the two middle ratios), worked out
 exactly, then held between the limits and rounded half up to 3 places. A suggestion never
 changes anything by itself.
+
+Any bad option (wrong type, `null`, a fraction for `minJobs`, below zero, too many decimal
+places, over a limit, `minMultiplier` above `maxMultiplier`, options that are not an object)
+throws `INVALID_OPTION` with `field` set to the option, for example `"options.minJobs"`.
+Options left out (or `options` itself `null`, or `kind: null`) take the defaults.
 
 ```ts
 const s = suggestMultipliers(jobs, { kind: "dining table" });
@@ -606,7 +620,7 @@ canonicalizeQuote({
   marginPercent: 30,
   finalRounding: "dollar",
 });
-// {"depositPercent":null,"engineVersion":"1.0.0","extras":[{"amountCents":5000,"id":"e1","name":"Delivery"}],
+// {"depositPercent":null,"engineVersion":"1.0.1","extras":[{"amountCents":5000,"id":"e1","name":"Delivery"}],
 //  "finalRounding":"dollar","labour":[{"id":"l1","minutes":120,"stage":"joinery"}],"marginPercent":30,
 //  "materials":[{"id":"m1","name":"Walnut","quantity":10,"unit":"board_foot","unitCostCents":1400,"wastePercent":15}],
 //  "shopRateCents":7104}
@@ -642,7 +656,7 @@ optional `.` with one or two digits.
 ### `ENGINE_VERSION`
 
 ```ts
-const ENGINE_VERSION: string; // "1.0.0"
+const ENGINE_VERSION: string; // "1.0.1"
 ```
 
 Stored with every quote version and included in `canonicalizeQuote`. Any change to a
@@ -651,6 +665,20 @@ total with the version that made it.
 
 Also exported: `MAX_INPUT_CENTS` (100,000,000,000), `QUANTITY_PLACES` (3),
 `PERCENT_PLACES` (2).
+
+#### Changes
+
+- **1.0.1** (2026-12-05)
+  - Suggestions leave out a job that quoted a stage but logged no time on it, instead of
+    counting it as a ratio of 0; new field `skippedJobIds` on each suggestion and each
+    stage with too few jobs. Suggestions can change for job lists with such gaps.
+  - Every bad suggestion option throws `INVALID_OPTION` (some threw `INVALID_INPUT`,
+    `NEGATIVE_NUMBER`, `TOO_MANY_DECIMALS`, `NOT_A_NUMBER` or `MISSING_FIELD`).
+  - `computeQuote` and `canonicalizeQuote` refuse a final price over $1,000,000,000.00
+    (`MONEY_TOO_LARGE`), so every quote price can be closed out.
+  - No quote total changes: every quote 1.0.0 accepted with a price at or under the limit
+    gives the same numbers.
+- **1.0.0** (2026-12-05): first version.
 
 ## Worked examples
 
