@@ -52,3 +52,4 @@ export { PillGroup, type PillGroupProps, type PillOption } from "./PillGroup";
 export { ReorderList, type ReorderListProps } from "./ReorderList";
 export { Sheet, type SheetProps } from "./Sheet";
 export { Toast, type ToastProps } from "./Toast";
+export { SyncNote, type SyncNoteProps, type SyncRefusedItem } from "./SyncNote";

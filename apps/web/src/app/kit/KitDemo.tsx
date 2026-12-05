@@ -28,6 +28,7 @@ import {
   Toast,
   Working,
 } from "@/ui";
+import { KitSyncDemo } from "./KitSyncDemo";
 
 const STEPS = [
   { label: "Overhead per year", formula: "$1,100 a month x 12 months", value: "$13,200" },
@@ -296,6 +297,8 @@ export function KitDemo() {
           <Button onClick={() => setSheetOpen(true)}>Open a sheet</Button>
         </div>
       </Card>
+
+      <KitSyncDemo />
 
       <Toast
         open={toast !== null}

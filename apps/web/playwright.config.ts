@@ -99,7 +99,7 @@ export default defineConfig({
       // Every test signs in from 127.0.0.1, so the per-address limits are raised for
       // this run only (allowed only on the in-process database). The limits themselves
       // are proven by the unit tests.
-      RATE_LIMIT_SCALE: "20",
+      RATE_LIMIT_SCALE: "100",
     },
   },
 });
