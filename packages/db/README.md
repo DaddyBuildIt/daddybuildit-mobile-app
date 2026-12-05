@@ -371,7 +371,8 @@ the counts stay and the link to the shop goes; records one `account_deleted`
 event with no shop; deletes the shop row, which removes every row of every
 shop-owned table (every `org_id` references `organizations` with
 `on delete cascade`); then deletes the people who belonged only to this shop,
-with their sessions, and the sign-in codes sent to their addresses. Sent quote
+with their sessions, the sign-in codes sent to their addresses and the mail
+written to them in `email_outbox` (migration 0009). Sent quote
 versions and time entries are removed too: their guards allow a delete only
 once the shop row is gone. No audit rows are written for the deleted shop.
 
@@ -1451,7 +1452,7 @@ Both ways gave the same result. The second way is what found that the first
 migration could not run without a superuser, which `migrate()` now handles
 (see "Connecting in production").
 
-Last run: 2026-12-05, PostgreSQL 16.15 on this machine, with migration 0008.
+Last run: 2026-12-05, PostgreSQL 16.15 on this machine, with migration 0009.
 As a superuser: this package 136 passed and 2 not applicable (a check that
 only makes sense on PGlite, and the check that a login without the right to
 back up is refused, which a superuser is not); the web app's routes 462

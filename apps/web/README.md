@@ -372,7 +372,9 @@ When a real sender is wired (on the owner's word):
   in `omit`.
 - `POST /api/v1/shop/delete` (owners only) calls `app.delete_shop`. It uses
   `auth: "user"` because it must end the session with the raw token, then
-  reads the shop and role itself with `resolveShop`.
+  reads the shop and role itself with `resolveShop`. It reads the shop's
+  `files.storage_path` values in the same transaction, and once the deletion
+  has committed removes those files' bytes from the file store.
 - `GET /api/v1/activity` pages `audit_log`. The app cannot write to that table
   (the database does, by trigger), so there is no helper for it.
 
