@@ -611,8 +611,16 @@ list without a decision row in `docs/DECISIONS.md` and a test.
   `/timer` (so the home screen icon lands on the timer).
 - A kept file: hashed `/_next/static/` files come from the phone first; the
   manifest and icons from the network first.
-- A `{ type: "forget" }` message (sent on a confirmed sign-out): it waits for a
-  refresh in progress, then deletes every kept generation.
+- A `{ type: "forget" }` message (sent on a confirmed sign-out): it deletes
+  every kept generation and answers `{ type: "forgotten", ok }` on the port it
+  was given. A refresh and a forget take turns, in the order asked: a forget
+  waits for a refresh asked for before it, and a refresh asked for after it
+  makes its own generation (it never shares one from before the sign-out). The
+  page waits up to 4 seconds for the answer (`forgetWorkerCopies` in
+  `register-worker.ts`) and deletes nothing itself while a worker is in charge,
+  because a delete from the page could remove a copy the worker is making for
+  the next visit. With no worker, or one that says it could not, the page
+  deletes the copies itself.
 
 **How a release replaces it**
 

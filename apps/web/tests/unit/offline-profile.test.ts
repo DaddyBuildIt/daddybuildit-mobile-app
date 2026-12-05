@@ -3,7 +3,7 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refreshKeptJobs, signOutAndForget } from "@/lib/offline/kept-sync";
 import { enqueue } from "@/lib/offline/outbox";
-import { forgetWorkerCopies } from "@/lib/offline/register-worker";
+import { FORGET_WAIT_MS, forgetWorkerCopies } from "@/lib/offline/register-worker";
 import { startTimer } from "@/lib/offline/timer";
 import {
   closeStoreForTests,
@@ -174,13 +174,70 @@ describe("what the phone keeps for the timer page", () => {
     });
   });
 
-  it("forgetting the worker's copies deletes every kept generation and nothing else", async () => {
-    const names = new Set(["benchbook-timer-v1-10", "benchbook-timer-v1-20", "other-site-cache"]);
-    vi.stubGlobal("caches", {
-      keys: async () => [...names],
-      delete: async (name: string) => names.delete(name),
+  describe("forgetting the worker's copies", () => {
+    const ALL = ["benchbook-timer-v1-10", "benchbook-timer-v1-20", "other-site-cache"];
+    let names: Set<string>;
+    /** A worker in charge of the site. `answer` is what it says back, or nothing at all. */
+    const workerInCharge = (answer: ((port: MessagePort) => void) | "throws") => {
+      const got: unknown[] = [];
+      const active = {
+        postMessage: (message: unknown, ports: MessagePort[]) => {
+          got.push(message);
+          if (answer === "throws") throw new Error("the worker is gone");
+          answer(ports[0]!);
+        },
+      };
+      vi.stubGlobal("navigator", {
+        serviceWorker: { getRegistration: async () => ({ active }) },
+      });
+      return got;
+    };
+    beforeEach(() => {
+      names = new Set(ALL);
+      vi.stubGlobal("caches", {
+        keys: async () => [...names],
+        delete: async (name: string) => names.delete(name),
+      });
     });
-    await forgetWorkerCopies();
-    expect([...names]).toEqual(["other-site-cache"]);
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+
+    it("with no worker to ask, the page deletes every kept generation and nothing else", async () => {
+      await forgetWorkerCopies();
+      expect([...names]).toEqual(["other-site-cache"]);
+    });
+
+    it("with a worker in charge, asks it, waits for its answer and deletes nothing itself", async () => {
+      const got = workerInCharge((port) => port.postMessage({ type: "forgotten", ok: true }));
+      await forgetWorkerCopies();
+      expect(got).toEqual([{ type: "forget" }]);
+      // The worker deletes them in its turn. The page deleting too could remove a copy being made.
+      expect([...names]).toEqual(ALL);
+    });
+
+    it("deletes them itself when the worker says it could not, or cannot be asked", async () => {
+      workerInCharge((port) => port.postMessage({ type: "forgotten", ok: false }));
+      await forgetWorkerCopies();
+      expect([...names]).toEqual(["other-site-cache"]);
+
+      names = new Set(ALL);
+      workerInCharge("throws");
+      await forgetWorkerCopies();
+      expect([...names]).toEqual(["other-site-cache"]);
+    });
+
+    it("does not wait for ever for a busy worker, and still deletes nothing itself", async () => {
+      vi.useFakeTimers();
+      workerInCharge(() => {});
+      let over = false;
+      const forgetting = forgetWorkerCopies().then(() => (over = true));
+      await vi.advanceTimersByTimeAsync(FORGET_WAIT_MS - 1);
+      expect(over).toBe(false);
+      await vi.advanceTimersByTimeAsync(1);
+      await forgetting;
+      expect(over).toBe(true);
+      expect([...names]).toEqual(ALL);
+    });
   });
 });

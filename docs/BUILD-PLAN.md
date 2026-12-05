@@ -164,6 +164,10 @@ web address, Stripe) needs his yes, because each costs money or an account.
   when a host is chosen.
 - `packages/db/src/migrate.ts` finds its folder in a way the web build cannot
   bundle; a small build-time loader in `apps/web/scripts` works around it.
+- Done 2026-12-05: after sign-out the timer page was now and then not kept on
+  the phone again until the next visit (one failure in a full browser run).
+  The worker now takes a forget and a refresh in turn, and the page no longer
+  deletes the copies beside it.
 - One browser test of the offline timer ("sends exactly once when the signal
   returns") fails about 1 run in 15 on a busy machine: one saved entry is
   sent and the other still shows as waiting after 10 seconds. It looks like a

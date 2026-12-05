@@ -25,21 +25,60 @@ export async function registerTimerWorker(options: { force?: boolean } = {}): Pr
   }
 }
 
+/** How long sign-out waits for the worker to say its copies are gone. The worker finishes either way. */
+export const FORGET_WAIT_MS = 4000;
+
+type ForgetAnswer = "done" | "failed" | "no answer";
+
+/** The worker that is in charge of this site right now, if there is one. */
+async function activeWorker(): Promise<ServiceWorker | null> {
+  try {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return null;
+    return (await navigator.serviceWorker.getRegistration("/"))?.active ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/** Asks the worker to delete its copies and waits for its answer, but not for ever. */
+function askToForget(worker: ServiceWorker): Promise<ForgetAnswer> {
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    let over = false;
+    const finish = (answer: ForgetAnswer) => {
+      if (over) return;
+      over = true;
+      clearTimeout(timer);
+      channel.port1.close();
+      resolve(answer);
+    };
+    const timer = setTimeout(() => finish("no answer"), FORGET_WAIT_MS);
+    channel.port1.onmessage = (event: MessageEvent<{ ok?: boolean } | null>) =>
+      finish(event.data?.ok === false ? "failed" : "done");
+    try {
+      worker.postMessage({ type: "forget" }, [channel.port2]);
+    } catch {
+      finish("failed");
+    }
+  });
+}
+
 /**
  * Sign-out: the worker's kept copies (the timer page and its files) are
  * deleted. They hold nothing personal, but a signed-out phone keeps nothing.
- * The worker is asked to do it (it waits for a refresh in progress) and the
- * page deletes them too, so it works with no worker running. Never throws.
+ *
+ * With a worker in charge, the worker deletes them and the page waits for its
+ * answer. The page must not delete them as well: the worker takes a forget and
+ * a refresh in turn, and a delete from the page could remove a copy the worker
+ * is making for the next visit. If the worker is busy for longer than the
+ * wait, sign-out goes on and the worker still deletes them in its turn.
+ *
+ * With no worker to ask, or one that says it could not, the page deletes them
+ * itself. Never throws.
  */
 export async function forgetWorkerCopies(): Promise<void> {
-  try {
-    if (typeof navigator !== "undefined" && "serviceWorker" in navigator) {
-      const registration = await navigator.serviceWorker.getRegistration("/");
-      registration?.active?.postMessage({ type: "forget" });
-    }
-  } catch {
-    // Carry on: the page deletes them below.
-  }
+  const worker = await activeWorker();
+  if (worker && (await askToForget(worker)) !== "failed") return;
   try {
     if (typeof caches === "undefined") return;
     for (const name of await caches.keys()) {

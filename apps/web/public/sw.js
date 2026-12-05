@@ -30,8 +30,12 @@
  *   - Refreshes run when the worker installs, whenever /timer is opened with
  *     signal, and when the app asks (on load, at most every 5 minutes, and
  *     whenever the signal returns).
- *   - On sign-out the app sends {type: "forget"}: the worker waits for any
- *     refresh in progress, then deletes every kept generation.
+ *   - On sign-out the app sends {type: "forget"}: the worker deletes every kept
+ *     generation and says so on the port it was given.
+ *   - A refresh and a forget TAKE TURNS, in the order they were asked for. A
+ *     forget never deletes a generation that is still being filled, and a
+ *     refresh asked for after a forget always makes its own generation; it
+ *     never shares one from before the sign-out, which is about to be deleted.
  *   - Change VERSION when this file's rules change: activating deletes the
  *     caches of every other VERSION.
  */
@@ -174,23 +178,34 @@ async function fetchOk(address) {
   return response;
 }
 
-var running = null;
+/** The last piece of work asked for. Everything that changes what is kept waits for it. */
+var turns = Promise.resolve();
+
+function nothing() {}
+
+/** Runs work that changes what is kept one piece at a time, in the order asked. */
+function inTurn(work) {
+  var mine = turns.then(work);
+  turns = mine.then(nothing, nothing);
+  return mine;
+}
+
+/** The refresh a new request may share: asked for since the last forget, and not finished yet. */
+var shared = null;
 
 /** Fetches the page and its files and keeps them as a new generation. One at a time. */
 function refresh(force) {
-  if (!running) {
-    running = makeGeneration(force).then(
-      function (result) {
-        running = null;
-        return result;
-      },
-      function (error) {
-        running = null;
-        throw error;
-      },
-    );
+  if (!shared) {
+    var mine = inTurn(function () {
+      return makeGeneration(force);
+    });
+    var over = function () {
+      if (shared === mine) shared = null;
+    };
+    shared = mine;
+    mine.then(over, over);
   }
-  return running;
+  return shared;
 }
 
 function refreshQuietly(force) {
@@ -264,7 +279,7 @@ self.addEventListener("install", function (event) {
 self.addEventListener("activate", function (event) {
   event.waitUntil(
     (async function () {
-      await dropOld();
+      await inTurn(dropOld);
       await self.clients.claim();
     })(),
   );
@@ -273,26 +288,37 @@ self.addEventListener("activate", function (event) {
 self.addEventListener("message", function (event) {
   var data = event.data;
   if (data && data.type === "refresh") event.waitUntil(refreshQuietly(data.force === true));
-  if (data && data.type === "forget") event.waitUntil(forgetAll());
+  if (data && data.type === "forget") {
+    // The app waits for this answer, so nothing is kept by the time sign-out moves on.
+    var port = event.ports && event.ports[0];
+    var answer = function (ok) {
+      return function () {
+        if (port) port.postMessage({ type: "forgotten", ok: ok });
+      };
+    };
+    event.waitUntil(forgetAll().then(answer(true), answer(false)));
+  }
 });
 
-/** Deletes every kept generation (all versions), after a refresh in progress has ended. */
-async function forgetAll() {
-  try {
-    await running;
-  } catch {
-    // A failed refresh left nothing behind.
-  }
-  var names = await caches.keys();
-  await Promise.all(
-    names
-      .filter(function (name) {
-        return name.indexOf(PREFIX) === 0;
-      })
-      .map(function (name) {
-        return caches.delete(name);
-      }),
-  );
+/**
+ * Deletes every kept generation (all versions). It takes its turn: after every
+ * refresh asked for before it, and before every refresh asked for after it.
+ */
+function forgetAll() {
+  // A refresh asked for from now on must make its own generation, after this.
+  shared = null;
+  return inTurn(async function () {
+    var names = await caches.keys();
+    await Promise.all(
+      names
+        .filter(function (name) {
+          return name.indexOf(PREFIX) === 0;
+        })
+        .map(function (name) {
+          return caches.delete(name);
+        }),
+    );
+  });
 }
 
 self.addEventListener("fetch", function (event) {

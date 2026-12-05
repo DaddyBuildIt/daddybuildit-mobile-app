@@ -26,6 +26,7 @@ interface WorkerGlobals {
 }
 interface CacheStore {
   open: (name: string) => Promise<{ put: (k: string, r: Response) => Promise<void> }>;
+  delete: (name: string) => Promise<boolean>;
 }
 type WorkerEvent = Record<string, unknown>;
 
@@ -36,6 +37,8 @@ interface Fake {
   network: Map<string, () => Response>;
   asked: string[];
   offline: boolean;
+  /** A path whose answer waits until the test lets it go: a slow connection. */
+  held: Map<string, Promise<void>>;
 }
 
 function html(body: string, status = 200) {
@@ -57,6 +60,7 @@ function makeWorker(): Fake {
     network,
     asked: [],
     offline: false,
+    held: new Map(),
   };
   const key = (k: string | Request) => new URL(typeof k === "string" ? k : k.url, ORIGIN).href;
   const cacheOf = (name: string) => ({
@@ -82,6 +86,7 @@ function makeWorker(): Fake {
   const fetchFake = async (input: string | Request) => {
     const url = key(input);
     fake.asked.push(url);
+    await fake.held.get(new URL(url).pathname);
     if (fake.offline) throw new TypeError("no signal");
     const make = network.get(new URL(url).pathname);
     if (!make) return new Response("missing", { status: 404 });
@@ -474,6 +479,104 @@ describe("a new release", () => {
     const text = await res!.text();
     expect(text).not.toContain("STALE");
     expect(text).toContain('data-bb-page="timer"');
+  });
+});
+
+describe("a sign-out while the worker is busy", () => {
+  const MAIN = "/_next/static/chunks/main-aaa.js";
+  const generationsWithPage = (f: Fake) =>
+    [...f.store.entries()]
+      .filter(([, cache]) => cache.has(ORIGIN + "/timer"))
+      .map(([name]) => name);
+  const send = (f: Fake, data: unknown, ports?: unknown[]) => {
+    const done: Promise<unknown>[] = [];
+    f.listeners.message!({ data, ports, waitUntil: (p: Promise<unknown>) => done.push(p) });
+    return done;
+  };
+  /** Makes one file slow, and waits until the worker is stuck asking for it. */
+  async function slowFile(f: Fake) {
+    let letGo = () => {};
+    f.held.set(MAIN, new Promise<void>((resolve) => (letGo = resolve)));
+    const before = f.asked.filter((u) => u.endsWith(MAIN)).length;
+    return {
+      stuck: async () => {
+        for (let i = 0; i < 200 && f.asked.filter((u) => u.endsWith(MAIN)).length === before; i++)
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        expect(f.asked.filter((u) => u.endsWith(MAIN)).length).toBe(before + 1);
+      },
+      letGo: () => {
+        f.held.delete(MAIN);
+        letGo();
+      },
+    };
+  }
+
+  it("the next visit keeps the page again, and that copy is not deleted with the old ones", async () => {
+    await install(fake);
+    // A refresh from before the sign-out is half way through a slow file.
+    const slow = await slowFile(fake);
+    const before = send(fake, { type: "refresh", force: true });
+    await slow.stuck();
+    // The person signs out, and the timer page is opened again straight away.
+    const forgot = send(fake, { type: "forget" });
+    const { res, later } = await ask(fake, "/timer", { mode: "navigate" });
+    expect(res!.status).toBe(200);
+    slow.letGo();
+    await Promise.all([...before, ...forgot, ...later]);
+
+    // One whole generation is kept: the one asked for after the sign-out.
+    expect(generationsWithPage(fake)).toHaveLength(1);
+    expect([...fake.store.keys()]).toEqual(generationsWithPage(fake));
+    fake.offline = true;
+    const offline = await ask(fake, "/timer", { mode: "navigate" });
+    expect(await offline.res!.text()).toContain('data-bb-page="timer"');
+  });
+
+  it("deletes only when the refresh before it has ended, never under it", async () => {
+    await install(fake);
+    const slow = await slowFile(fake);
+    const before = send(fake, { type: "refresh", force: true });
+    await slow.stuck();
+    const forgot = send(fake, { type: "forget" });
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    // Still waiting its turn: what was kept before is untouched.
+    expect(generationsWithPage(fake)).toHaveLength(1);
+    slow.letGo();
+    await Promise.all([...before, ...forgot]);
+    expect([...fake.store.keys()]).toEqual([]);
+  });
+
+  it("answers on the port it was given once the copies are gone", async () => {
+    await install(fake);
+    const answers: { said: unknown; keptThen: number }[] = [];
+    const port = {
+      postMessage: (said: unknown) => answers.push({ said, keptThen: fake.store.size }),
+    };
+    await Promise.all(send(fake, { type: "forget" }, [port]));
+    expect(answers).toEqual([{ said: { type: "forgotten", ok: true }, keptThen: 0 }]);
+  });
+
+  it("says so on the port when the copies could not be deleted", async () => {
+    await install(fake);
+    const answers: unknown[] = [];
+    fake.context.caches.delete = async () => {
+      throw new Error("the phone would not delete it");
+    };
+    await Promise.all(
+      send(fake, { type: "forget" }, [{ postMessage: (said: unknown) => answers.push(said) }]),
+    );
+    expect(answers).toEqual([{ type: "forgotten", ok: false }]);
+  });
+
+  it("two refreshes asked for together are still one", async () => {
+    await install(fake);
+    const asked = fake.asked.filter((u) => u.endsWith("/timer")).length;
+    const done = [
+      ...send(fake, { type: "refresh", force: true }),
+      ...send(fake, { type: "refresh", force: true }),
+    ];
+    await Promise.all(done);
+    expect(fake.asked.filter((u) => u.endsWith("/timer")).length).toBe(asked + 1);
   });
 });
 
