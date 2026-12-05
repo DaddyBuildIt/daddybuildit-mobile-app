@@ -193,6 +193,8 @@ The server reads rows in `apps/web/src/server/numbers/`, inside the signed-in sh
 
 Slice 13b, first half, puts the numbers where the work happens, still read only with no migration: a "This week" strip on Today (`GET /api/v1/numbers/today`, `computeThisWeek` in `insights-today.ts`), a list of quotes to follow up (`computeFollowUps`, sent more than 5 whole days ago with no answer) under "How quotes end", a customer's history (`/app/more/customers/[id]`, `GET /api/v1/customers/[id]/history`, `computeCustomerHistory` in `insights-customer.ts`) and a separate line for the money still to come on jobs that are done but not closed out (`computeWorkBooked`).
 
+Slice 13c adds four optional one-tap facts in migration 0008, each a short code from a fixed list the database checks: when the customer opened a quote (kept on the link by the customer's page function, so `bb_public` gains no reach), why a quote was lost (declined only), why a job ran over (frozen with the close-out) and where a customer came from. `insights-reasons.ts` counts them (`computeLostReasons`, `computeOverReasons`, `computeWinsBySource`) and `GET /api/v1/numbers` sends the three breakdowns. The same migration gives receipt photos a `job_id` for the 30-photo cap, indexes `idempotency_keys` by shop and time, and makes `auth_verify_code` take the same steps whether or not a code is waiting. Server side only; no screen shows them yet.
+
 ## What waits for the owner
 
 A separate repository, hosting, a hosted database, a real email sender, a web
