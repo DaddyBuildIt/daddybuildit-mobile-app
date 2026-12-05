@@ -6,6 +6,7 @@
 
 import { notifyJobsChanged } from "@/lib/offline/changes";
 import { changesKeptJobs } from "@/lib/offline/kept-jobs";
+import { isGatedAction, PLAN_LIMIT_CODE, planHref } from "./plan";
 
 export interface ApiFailure {
   code: string;
@@ -59,6 +60,7 @@ async function call<T>(
     return { ok: true, status: response.status, data: data as T };
   }
   const error = (data as { error?: ApiFailure } | null)?.error;
+  if (error) sendToPlanIfLimited(error.code, data);
   return {
     ok: false,
     status: response.status,
@@ -68,6 +70,17 @@ async function call<T>(
         : { code: "server_error", message: "Something went wrong. Try again in a moment." },
     body: data && typeof data === "object" ? (data as ApiFailureBody) : undefined,
   };
+}
+
+/**
+ * A refused action (the free plan's limit) sends the maker to the Plan
+ * screen, which says which action was refused. The caller still gets the
+ * plain failure, so its own message shows for the moment before the move.
+ */
+function sendToPlanIfLimited(code: string, body: unknown): void {
+  if (code !== PLAN_LIMIT_CODE || typeof window === "undefined") return;
+  const action = (body as { action?: unknown } | null)?.action;
+  window.location.assign(planHref(isGatedAction(action) ? action : undefined));
 }
 
 export const apiGet = <T>(path: string) => call<T>("GET", path);

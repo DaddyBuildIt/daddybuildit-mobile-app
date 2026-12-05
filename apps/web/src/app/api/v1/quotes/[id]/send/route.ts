@@ -34,6 +34,7 @@ export const POST = api.post({
       .regex(/^[0-9a-f]{64}$/, { error: "Look at the preview again, then send." }),
   }),
   idempotency: "required",
+  plan: "send_quote",
   handler: async ({ params, body, shop, run }) => {
     const id = idOr404(params.id, "quote");
     const out = await run(async (tx) => {

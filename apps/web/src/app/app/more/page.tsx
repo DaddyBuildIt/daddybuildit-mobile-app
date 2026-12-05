@@ -13,6 +13,9 @@ export default async function MorePage() {
       <PageHeader title="More" subtitle="Your shop and your settings." />
       <Card title="Set up your shop">
         <div className="stack">
+          <ButtonLink variant="secondary" block href="/app/more/plan">
+            Plan
+          </ButtonLink>
           <ButtonLink variant="secondary" block href="/app/more/shop-rate">
             Shop rate
           </ButtonLink>
