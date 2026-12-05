@@ -33,6 +33,17 @@ export interface PublicQuote {
   fingerprint: string;
   linkExpiresAt: string;
   approvedAt: string | null;
+  /**
+   * Whether an approval through this link would be accepted right now. The
+   * database answers it with the rule approving uses, so the page shows the
+   * Approve form only when it can work. A yes or no, nothing about the shop.
+   */
+  canApprove: boolean;
+  /**
+   * True when the customer has not approved this version themselves but the
+   * shop settled it by hand (the customer said yes in person). A yes or no.
+   */
+  approvedByShop: boolean;
   /** The shop's time zone (an IANA name), for showing the times above the way the shop would. */
   shopTimeZone: string;
   /**
@@ -76,10 +87,12 @@ export async function readPublicQuote(token: string): Promise<PublicQuote | null
         shop_time_zone: string;
         change_reason: string | null;
         earlier_total_cents: number | null;
+        can_approve: boolean;
+        approved_by_shop: boolean;
       }>(
         `select shop_name, quote_title, lines, total_cents, deposit_cents, payment_link,
                 consent_wording, fingerprint, link_expires_at, approved_at, shop_time_zone,
-                change_reason, earlier_total_cents
+                change_reason, earlier_total_cents, can_approve, approved_by_shop
            from app.public_quote_by_token_hash($1)`,
         [sha256Hex(token)],
       );
@@ -106,6 +119,8 @@ export async function readPublicQuote(token: string): Promise<PublicQuote | null
     fingerprint: row.fingerprint,
     linkExpiresAt: row.link_expires_at.toISOString(),
     approvedAt: row.approved_at ? row.approved_at.toISOString() : null,
+    canApprove: row.can_approve === true,
+    approvedByShop: row.approved_by_shop === true,
     shopTimeZone: row.shop_time_zone,
     change:
       row.change_reason !== null && row.earlier_total_cents !== null

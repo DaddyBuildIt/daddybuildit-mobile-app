@@ -1,8 +1,9 @@
 import { formatCents } from "@benchbook/engine";
 import { notFound } from "next/navigation";
-import { ChangeSummary, QuotePaper } from "@/ui";
+import { ChangeSummary, Notice, QuotePaper } from "@/ui";
 import { formatDay, formatWithZone } from "@/lib/format-time";
 import { RECORDED_NOTE } from "@/lib/sending";
+import { standingOf } from "@/lib/quote-standing";
 import { readPublicQuote } from "@/server/public-quote";
 import { ApproveForm } from "./ApproveForm";
 
@@ -40,6 +41,7 @@ export default async function CustomerQuotePage({
   const zone = quote.shopTimeZone;
   const change = quote.change;
   const what = change ? "change" : "quote";
+  const standing = standingOf({ ...quote, what });
 
   return (
     <div className="stack">
@@ -66,16 +68,17 @@ export default async function CustomerQuotePage({
         />
       ) : null}
 
-      {quote.approvedAt ? (
+      {standing.kind === "approved" ? (
         <section className="bb-card" aria-labelledby="approved-heading">
           <h2 id="approved-heading">Approved</h2>
           <p role="status">
-            You approved this {what} on {formatWithZone(quote.approvedAt, zone)}.
+            You approved this {what} on {formatWithZone(quote.approvedAt!, zone)}.
           </p>
         </section>
-      ) : (
+      ) : standing.kind === "form" ? (
         <section className="bb-card" aria-labelledby="approve-heading">
           <h2 id="approve-heading">Approve this {what}</h2>
+          {standing.note ? <Notice>{standing.note}</Notice> : null}
           <ApproveForm
             token={token}
             fingerprint={quote.fingerprint}
@@ -85,6 +88,11 @@ export default async function CustomerQuotePage({
             what={what}
           />
           <p className="bb-help">This link works until {formatDay(quote.linkExpiresAt, zone)}.</p>
+        </section>
+      ) : (
+        <section className="bb-card" aria-labelledby="standing-heading">
+          <h2 id="standing-heading">Where this stands</h2>
+          <Notice>{standing.note}</Notice>
         </section>
       )}
 

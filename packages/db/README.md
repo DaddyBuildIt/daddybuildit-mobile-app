@@ -290,7 +290,7 @@ app.public_quote_by_token_hash(p_token_hash text)
                  total_cents bigint, deposit_cents bigint, payment_link text,
                  consent_wording text, fingerprint text, link_expires_at timestamptz,
                  approved_at timestamptz, shop_time_zone text, change_reason text,
-                 earlier_total_cents bigint)
+                 earlier_total_cents bigint, can_approve boolean, approved_by_shop boolean)
 ```
 
 One row when the link exists, is not revoked and has not expired; no row, in
@@ -306,6 +306,15 @@ change started; both are null for a first quote. `lines` is an array of
 marks the link opened: `first_opened_at` once, `last_opened_at` and
 `times_opened` every time. A wrong, expired or revoked link marks nothing. The
 answer itself did not change, and the marking writes no audit row.
+
+Since 0013 the row also holds two yes or no facts, so the page shows the Approve
+form only when it can work. `can_approve` is true when `app.approve_public_quote`
+would take an approval through this link now, by the same rule: this version has
+no approval yet, it is not a dropped change, the quote is `sent` or `approved`,
+and no newer version counts (the version of a dropped change does not).
+`approved_by_shop` is true when this version has no approval of its own but the
+shop settled it by hand: the quote is marked approved, or a job already stands
+on this version. Nothing else about the shop's private data is added.
 
 ```sql
 app.approve_public_quote(p_token_hash text, p_fingerprint text, p_typed_name text,
@@ -1482,14 +1491,14 @@ Both ways gave the same result. The second way is what found that the first
 migration could not run without a superuser, which `migrate()` now handles
 (see "Connecting in production").
 
-Last run: 2026-12-05, PostgreSQL 16.15 on this machine, with migrations up to 0012.
-As a superuser: this package 147 passed and 2 not applicable (a check that
+Last run: 2026-12-05, PostgreSQL 16.15 on this machine, with migrations up to 0013.
+As a superuser: this package 155 passed and 2 not applicable (a check that
 only makes sense on PGlite, and the check that a login without the right to
-back up is refused, which a superuser is not); the web app's routes 476
+back up is refused, which a superuser is not); the web app's routes 481
 passed and 1 not applicable (the browser-test hook, which only PGlite can
 serve; on the real server its place is taken by a test that the database
 refuses it). As the hosted-style admin: the web app's routes gave the same
-counts; this package 139 passed and 10 not applicable, because for that admin
+counts; this package 147 passed and 10 not applicable, because for that admin
 the restore check proves instead that `pg_dump` refuses outright (it is
 neither a superuser nor allowed to bypass row security; see "A backup that
 restores").

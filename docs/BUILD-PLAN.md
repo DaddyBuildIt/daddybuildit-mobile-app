@@ -222,9 +222,11 @@ web address, Stripe) needs his yes, because each costs money or an account.
   new code, with about 24 calls a day. That was possible before with about 120. Before a public release, weigh a check that a person is asking.
 - The quote list still shows a quote whose job was cancelled as approved,
   which is true of the quote. The numbers no longer count it as won.
-- Open, from the senior check: the customer's page still shows the Approve
-  form for a version the maker approved by hand, and approving fails with
-  "not active" while a change to the job is being written.
+- Done 2026-12-05 (migration 0013): the customer's page shows the Approve
+  form only when approving would work, by the database's own rule, and says
+  "The shop marked this quote as approved" when the maker approved it by
+  hand. A hand-approved quote that can still be approved keeps the form, so
+  the customer's own approval can be added.
 - The timer page now waits for the server to say who is signed in before it
   sends anything: 4 seconds with no answer counts as no signal, and it asks
   again every 30 seconds. With no signal it trusts the last person signed in

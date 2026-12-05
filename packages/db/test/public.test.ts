@@ -1,6 +1,16 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { sha256Hex, withPublic, withUser, type DbConnection, type DemoSeed } from "../src/index";
-import { appTables, attempt, count, one, rolledBack, seededDb } from "./helpers";
+import type { Db } from "../src/index";
+import {
+  appTables,
+  attempt,
+  count,
+  one,
+  rolledBack,
+  seededDb,
+  sendVersion,
+  startChange,
+} from "./helpers";
 
 /** The customer's quote page: the role bb_public and its two functions. */
 
@@ -33,6 +43,8 @@ const approve = (token: string, fingerprint: string, name = "Morgan Placeholder"
 
 const SHOWN = [
   "approved_at",
+  "approved_by_shop",
+  "can_approve",
   "change_reason",
   "consent_wording",
   "deposit_cents",
@@ -242,5 +254,174 @@ describe("approving", () => {
         versionId,
       ]),
     ).toBe(0);
+  });
+});
+
+/**
+ * Whether the page may show the Approve form (migration 0013). The page asks
+ * the database, so the answer must be the answer approve_public_quote gives.
+ */
+describe("whether an approval through the link would be accepted", () => {
+  const facts = async (tx: Db, token: string) =>
+    withPublic(tx, (as) =>
+      one<{ can_approve: boolean; approved_by_shop: boolean; approved_at: Date | null }>(
+        as,
+        "select can_approve, approved_by_shop, approved_at from app.public_quote_by_token_hash($1)",
+        [sha256Hex(token)],
+      ),
+    );
+
+  /** Tries the approval and says whether the database took it (or had it already). */
+  const accepted = async (tx: Db, token: string, fingerprint: string) => {
+    const r = await withPublic(tx, (as) =>
+      one<{ status: string }>(
+        as,
+        "select status from app.approve_public_quote($1, $2, 'Morgan Placeholder', '198.51.100.7'::inet, 'test')",
+        [sha256Hex(token), fingerprint],
+      ),
+    );
+    return r.status !== "not_found";
+  };
+
+  const asB = <T>(tx: Db, fn: (as: Db) => Promise<T>) => withUser(tx, seed.shopB.ownerId, fn);
+  const setStatus = (tx: Db, status: string) =>
+    asB(tx, (as) =>
+      as.query("update app.quotes set status = $2 where id = $1", [
+        seed.shopB.sent.quoteId,
+        status,
+      ]),
+    );
+  /** The customer said yes in person: the quote is approved and a job stands on its version. */
+  const handApproveWithJob = (tx: Db) =>
+    asB(tx, async (as) => {
+      await as.query("update app.quotes set status = 'approved' where id = $1", [
+        seed.shopB.sent.quoteId,
+      ]);
+      const job = await one<{ id: string }>(
+        as,
+        "insert into app.jobs (org_id, quote_id, quote_version_id) values ($1, $2, $3) returning id",
+        [seed.shopB.orgId, seed.shopB.sent.quoteId, seed.shopB.sent.versionId],
+      );
+      return job.id;
+    });
+
+  it("a sent quote nobody has settled: yes, and not marked by the shop", async () => {
+    const { token, fingerprint } = seed.shopB.sent;
+    await rolledBack(db, async (tx) => {
+      expect(await facts(tx, token)).toMatchObject({
+        can_approve: true,
+        approved_by_shop: false,
+        approved_at: null,
+      });
+      expect(await accepted(tx, token, fingerprint)).toBe(true);
+    });
+  });
+
+  it("approved by hand, newest version: yes, and marked by the shop", async () => {
+    const { token, fingerprint } = seed.shopB.sent;
+    await rolledBack(db, async (tx) => {
+      await setStatus(tx, "approved");
+      expect(await facts(tx, token)).toMatchObject({
+        can_approve: true,
+        approved_by_shop: true,
+        approved_at: null,
+      });
+      expect(await accepted(tx, token, fingerprint)).toBe(true);
+    });
+  });
+
+  it("approved by hand, then a change is being written: no, and marked by the shop", async () => {
+    const { token, fingerprint } = seed.shopB.sent;
+    await rolledBack(db, async (tx) => {
+      const jobId = await handApproveWithJob(tx);
+      await asB(tx, (as) => startChange(as, jobId));
+      expect(await facts(tx, token)).toMatchObject({
+        can_approve: false,
+        approved_by_shop: true,
+        approved_at: null,
+      });
+      expect(await accepted(tx, token, fingerprint)).toBe(false);
+    });
+  });
+
+  it("a change the shop sent: yes for the change, no for the version before it", async () => {
+    const { token, fingerprint } = seed.shopB.sent;
+    await rolledBack(db, async (tx) => {
+      const jobId = await handApproveWithJob(tx);
+      const changeId = await asB(tx, (as) => startChange(as, jobId));
+      const sent = await asB(tx, (as) => sendVersion(as, changeId));
+      expect(await facts(tx, sent.token)).toMatchObject({
+        can_approve: true,
+        approved_by_shop: false,
+      });
+      expect(await facts(tx, token)).toMatchObject({ can_approve: false, approved_by_shop: true });
+      expect(await accepted(tx, token, fingerprint)).toBe(false);
+      expect(await accepted(tx, sent.token, sent.fingerprint)).toBe(true);
+    });
+  });
+
+  it("a change that was dropped does not count: the version before it can be approved again", async () => {
+    const { token, fingerprint } = seed.shopB.sent;
+    await rolledBack(db, async (tx) => {
+      const jobId = await handApproveWithJob(tx);
+      const changeId = await asB(tx, (as) => startChange(as, jobId));
+      const sent = await asB(tx, (as) => sendVersion(as, changeId));
+      await asB(tx, async (as) => {
+        await as.query(
+          "update app.change_orders set status = 'dropped' where quote_version_id = $1",
+          [changeId],
+        );
+        await as.query("update app.quotes set status = 'approved' where id = $1", [
+          seed.shopB.sent.quoteId,
+        ]);
+      });
+      expect(await facts(tx, token)).toMatchObject({ can_approve: true, approved_by_shop: true });
+      expect(await accepted(tx, token, fingerprint)).toBe(true);
+      // The dropped change itself can never be approved.
+      expect(await facts(tx, sent.token)).toMatchObject({ can_approve: false });
+      expect(await accepted(tx, sent.token, sent.fingerprint)).toBe(false);
+    });
+  });
+
+  it("approved by the customer: no form, the approval time is shown, and not marked by the shop", async () => {
+    const { token, fingerprint, versionId } = seed.shopB.sent;
+    await rolledBack(db, async (tx) => {
+      expect(await accepted(tx, token, fingerprint)).toBe(true);
+      const page = await facts(tx, token);
+      expect(page).toMatchObject({ can_approve: false, approved_by_shop: false });
+      expect(page.approved_at).not.toBeNull();
+      // Still so when a job stands on it and the shop is writing a change.
+      await asB(tx, async (as) => {
+        const job = await one<{ id: string }>(
+          as,
+          "insert into app.jobs (org_id, quote_id, quote_version_id) values ($1, $2, $3) returning id",
+          [seed.shopB.orgId, seed.shopB.sent.quoteId, versionId],
+        );
+        await startChange(as, job.id);
+      });
+      const later = await facts(tx, token);
+      expect(later).toMatchObject({ can_approve: false, approved_by_shop: false });
+      expect(later.approved_at).not.toBeNull();
+    });
+  });
+
+  it("closed or settled the other way with a link still live: no, and not marked by the shop", async () => {
+    const { token, fingerprint } = seed.shopB.sent;
+    for (const status of ["declined", "cancelled", "draft", "expired"]) {
+      await rolledBack(db, async (tx) => {
+        await setStatus(tx, status);
+        expect(await facts(tx, token), status).toMatchObject({
+          can_approve: false,
+          approved_by_shop: false,
+        });
+        expect(await accepted(tx, token, fingerprint), status).toBe(false);
+      });
+    }
+  });
+
+  it("adds only two yes or no facts, never a status text, a count or a name", async () => {
+    const q = (await read(sha256Hex(seed.shopB.sent.token))).rows[0] as Record<string, unknown>;
+    expect(typeof q.can_approve).toBe("boolean");
+    expect(typeof q.approved_by_shop).toBe("boolean");
   });
 });
