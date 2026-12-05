@@ -216,7 +216,6 @@ web address, Stripe) needs his yes, because each costs money or an account.
   its old mail until then.
 - The daily cap on wrong sign-in tries (20 for an address in 24 hours) means
   someone who knows an address and keeps guessing can keep it from getting a
-  new code, with about 24 calls a day. That was possible before with about
-  120. Before a public release, weigh a check that a person is asking.
+  new code, with about 24 calls a day. That was possible before with about 120. Before a public release, weigh a check that a person is asking.
 - The quote list still shows a quote whose job was cancelled as approved,
   which is true of the quote. The numbers no longer count it as won.
