@@ -232,3 +232,8 @@ web address, Stripe) needs his yes, because each costs money or an account.
   again every 30 seconds. With no signal it trusts the last person signed in
   on the phone for showing and saving, and sends only as that person. Watch
   how the wait feels on a real phone with a weak signal.
+- Seen once on 2026-12-05 in a full run (phone-small): the browser test "send,
+  copy the link ..." (`sending.spec.ts`) failed because the browser cancelled
+  its own icon download when the test left a page. The test now waits for each
+  page to finish loading before the maker leaves it; what counts as a problem
+  is unchanged. Watch it.

@@ -143,7 +143,10 @@ test.describe("sending a quote", () => {
     await expect(page.getByText("Copied. Paste it into a text or an email")).toBeVisible();
     expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(url);
 
-    // Today lists it as waiting on a customer.
+    // Today lists it as waiting on a customer. Before the maker leaves a page the test waits
+    // for it to finish loading (here and below), so the browser never cancels a download
+    // (the icon) half way and the list of problems stays strict.
+    await settle(page);
     await page.goto("/app");
     const waiting = page.getByRole("list", { name: "Waiting on a customer" });
     await expect(waiting).toContainText("Walnut dining table");
@@ -182,6 +185,7 @@ test.describe("sending a quote", () => {
     for (const secret of SECRETS) expect(signedOutText).not.toContain(secret);
 
     // The page is the same for the signed-in maker: it never looks at who is signed in.
+    await settle(page);
     const makerView = await page.goto(url);
     expect(makerView?.status()).toBe(200);
     expect(await main(page).innerText()).toBe(signedOutText);
@@ -199,9 +203,11 @@ test.describe("sending a quote", () => {
     await c.context.close();
 
     // The maker's screen says approved after a reload, by what name.
+    await settle(page);
     await page.goto(`/app/quotes/${id}`);
     await expect(page.getByRole("heading", { name: "Approved" })).toBeVisible();
     await expect(page.getByText(/Approved by Pat Example on/)).toBeVisible();
+    await settle(page);
     await page.goto("/app");
     await expect(page.getByRole("list", { name: "Approved, ready to start" })).toContainText(
       "Walnut dining table",
