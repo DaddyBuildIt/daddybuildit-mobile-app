@@ -82,7 +82,11 @@ export async function seriousFindings(page: Page) {
 
 /** Doubles the text size, as a phone's largest text setting would. */
 export async function doubleText(page: Page) {
-  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
+  // Set on the page itself rather than as an added style tag, which the content policy
+  // (no inline style without the page's nonce) rightly refuses.
+  await page.evaluate(() =>
+    document.documentElement.style.setProperty("font-size", "200%", "important"),
+  );
   await page.evaluate(() => document.fonts.ready);
 }
 

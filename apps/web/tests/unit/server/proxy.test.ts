@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { NextRequest } from "next/server";
-import { afterAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { proxy } from "@/proxy";
 import { setConfigForTests } from "@/server/config";
 import { MemoryRateLimiter, setRateLimiterForTests } from "@/server/rate-limit";
@@ -51,5 +51,45 @@ describe("the proxy on the customer's quote page", () => {
     const res = await visit("/app/quotes");
     expect(res.status).toBe(307);
     expect(res.headers.get("location")).toContain("/sign-in");
+  });
+});
+
+describe("the proxy's content policy", () => {
+  afterEach(() => vi.unstubAllEnvs());
+
+  const nonceIn = (policy: string | null) => /'nonce-([^']+)'/.exec(policy ?? "")?.[1];
+
+  for (const path of [
+    "/",
+    "/sign-in",
+    "/timer",
+    "/kit",
+    `/q/${TOKEN}`,
+    "/app/quotes",
+    "/welcome",
+  ]) {
+    it(`gives ${path} a fresh nonce, on the request for Next and on the answer for the browser`, async () => {
+      vi.stubEnv("NODE_ENV", "production");
+      const one = await visit(path, { cookie: "bb_session=whatever" });
+      const two = await visit(path, { cookie: "bb_session=whatever" });
+      const policy = one.headers.get("content-security-policy");
+      const nonce = nonceIn(policy);
+      expect(nonce).toMatch(/^[A-Za-z0-9+/]{22}==$/);
+      expect(nonceIn(two.headers.get("content-security-policy"))).not.toBe(nonce);
+      expect(policy).not.toMatch(/unsafe-/);
+      // Next reads the nonce from the request's policy: the proxy hands it on.
+      expect(one.headers.get("x-middleware-request-content-security-policy")).toBe(policy);
+    });
+  }
+
+  it("puts the policy on the redirect to sign-in and on a refused customer page too", async () => {
+    vi.stubEnv("NODE_ENV", "production");
+    const redirect = await visit("/app");
+    expect(redirect.status).toBe(307);
+    expect(nonceIn(redirect.headers.get("content-security-policy"))).toBeTruthy();
+    for (let i = 0; i < 60; i++) await visit(`/q/${TOKEN}`, { "x-forwarded-for": "192.0.2.9" });
+    const blocked = await visit(`/q/${TOKEN}`, { "x-forwarded-for": "192.0.2.9" });
+    expect(blocked.status).toBe(429);
+    expect(nonceIn(blocked.headers.get("content-security-policy"))).toBeTruthy();
   });
 });

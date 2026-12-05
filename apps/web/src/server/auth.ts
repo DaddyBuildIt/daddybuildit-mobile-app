@@ -4,7 +4,7 @@ import { sessionCookieName } from "@/lib/session-cookie";
 import { getConfig } from "./config";
 import { generateCode, keyedHash, newSessionToken } from "./crypto";
 import { getDb } from "./db";
-import { sendEmail, signInEmail } from "./email";
+import { CODE_MINUTES, sendEmail, signInEmail } from "./email";
 
 /**
  * Sign-in by emailed one-time code. Every call goes through the database's
@@ -44,6 +44,18 @@ export async function requestCode(email: string): Promise<RequestCodeResult> {
   throw new Error("auth_request_code gave an unexpected answer");
 }
 
+/**
+ * The one answer to every code that does not work, whatever the reason (wrong,
+ * run out, locked after 5 wrong tries, or never asked for). Telling them apart
+ * would tell an outsider that someone asked for a code for that address.
+ */
+export const WRONG_CODE_MESSAGE = `That code did not work. Check the newest email. A code stops working after ${CODE_MINUTES} minutes, or after 5 wrong tries. Then ask for a new one.`;
+
+/**
+ * What the database said. The route answers every status but "ok" the same
+ * way (WRONG_CODE_MESSAGE); the detail is kept here for tests and for the
+ * database's own lockout.
+ */
 export type VerifyResult =
   | { status: "ok"; token: string; userId: string; expiresAt: Date; hasShop: boolean }
   | { status: "invalid"; attemptsLeft: number }

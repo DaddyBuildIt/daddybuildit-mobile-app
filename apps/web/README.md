@@ -224,6 +224,129 @@ test("the quotes list loads", async ({ page, as }) => {
   from the outbox), an empty database for each run, and rate limits raised
   for 127.0.0.1. If port 3200 is taken, set `BB_E2E_PORT`.
 
+## The content policy and the other security headers
+
+All of them are in `src/lib/security-headers.ts`.
+
+- **Every page gets a fresh nonce.** `src/proxy.ts` runs before every page,
+  makes a nonce, and puts the policy with it on the request (Next reads it
+  there and marks its own scripts and styles) and on the answer (the browser
+  enforces it). Scripts: `'self' 'nonce-...' 'strict-dynamic'`, so only marked
+  scripts run, and the app's own files they load. Styles: `'self'
+'nonce-...'`. No `'unsafe-inline'` anywhere in production.
+- **So every page is rendered per request.** The root layout calls
+  `connection()`. A page built ahead of time would have no nonce and its
+  scripts would not run. Do not add `dynamic = "force-static"` or
+  `generateStaticParams` to a page.
+- **Answers that are not pages** (the API, `/_next/` files, `/sw.js`, the
+  manifest and icons) get the policy from `next.config.ts`: no inline script
+  or style at all.
+- **Development** (`npm run dev`) adds `'unsafe-eval'` for scripts and
+  `'unsafe-inline'` for styles, which the dev server needs. Scripts still need
+  the nonce. Open the dev server at `http://localhost:3200`: Next refuses its
+  own reload channel to `127.0.0.1` unless `allowedDevOrigins` says so.
+- **What this means when you write a screen:** no inline `<script>`, no
+  `onclick="..."`, no `<style>` of your own, and no `style` prop on anything
+  the server renders (React writes it into the markup as `style="..."`, which
+  the policy refuses). Use `globals.css` and class names. Changing
+  `element.style` from code in the browser is fine.
+- **Other headers on every answer:** `X-Frame-Options: DENY` with
+  `frame-ancestors 'none'` (no site may frame the app), `X-Content-Type-Options:
+nosniff`, `Referrer-Policy: strict-origin-when-cross-origin`, a
+  `Permissions-Policy` that turns off camera, microphone, location, payment and
+  other device features the app does not use (a receipt photo is a plain file
+  picker, which still works), `Cross-Origin-Opener-Policy: same-origin`, and
+  `Strict-Transport-Security: max-age=31536000; includeSubDomains`. Browsers
+  ignore that last one over plain http, so it is harmless on this machine and
+  in force once the app is on https. It has no `preload`: that is a promise to
+  browser makers only the owner can make. Before hosting, check that the
+  host's own domain setup does not need plain http on a subdomain.
+- **The customer's page** (`/q/...`) and the public approve call also send
+  `Referrer-Policy: no-referrer` (the page says it again in a meta tag),
+  `X-Robots-Tag: noindex, nofollow` and `Cache-Control: no-store`.
+- Tests: `tests/unit/security-headers.test.ts` (the policy, and that a
+  production `next.config.ts` has no `unsafe-`), `tests/unit/server/proxy.test.ts`
+  (a fresh nonce per page), and `tests/e2e/headers.spec.ts` against the
+  production build (every header on the routes it matters for, every script
+  marked with the answer's nonce, nothing refused on real pages, injected
+  markup does not run, no Referer from a customer's page).
+
+## Sign-in answers
+
+A code that does not work gets one answer, whatever the reason: wrong, run
+out, locked after 5 wrong tries, or an address that never asked for a code.
+Same status (400), same body (`wrong_code` and `WRONG_CODE_MESSAGE` in
+`src/server/auth.ts`), same headers, and one database call either way. The
+lockout itself is unchanged: the database counts wrong tries and a locked code
+fails even when it is right. Asking for a code already answered the same for
+every address.
+
+Timing: each answer is one call to the database function, with the same
+hashing before it. A wrong code against a live code also updates the try
+count in that call, so it does a little more work than a code for an address
+with none. Making the two do exactly the same work needs a change to
+`app.auth_verify_code`, which is a migration.
+
+## Rate limits on more than one server
+
+Limits are counted through `RateLimiter` in `src/server/rate-limit.ts`. The
+store is picked by the setting `RATE_LIMIT_STORE`; today it can only be
+`memory` (the default): counts kept in the server process. With one server
+that is exact. With more than one, each server counts on its own, so a caller
+gets up to the limit on every server, and a restart forgets every count.
+
+Before the app runs on more than one server (or on a host that starts a fresh
+process per request):
+
+1. Write a shared store: a class that implements `RateLimiter` and keeps the
+   counts where every server sees them. Postgres needs a new table and one
+   function that adds one and reads the count in a single statement (a
+   migration); Redis needs no table but is an outside service and a new
+   dependency, which needs the owner's yes.
+2. Add it to `STORES` in `rate-limit.ts` and its name to `RATE_LIMIT_STORE` in
+   `src/server/config.ts`, and run `tests/unit/rate-limiter-contract.ts`
+   against it (the in-memory store runs it in `rate-limit.test.ts`).
+3. Decide what happens when the store cannot be reached. Suggested: refuse
+   sign-in and the customer's approve call (fail closed), let signed-in calls
+   through (fail open), and log that the store is down.
+4. Set `RATE_LIMIT_STORE` on every server.
+
+The proxy counts openings of the customer's page with the same limiter, so it
+moves with it. Rate limits do not replace the database's own limits (5 codes
+an hour per address, 5 tries per code), which already hold across servers.
+
+## The mail outbox and sign-in codes
+
+There is no real email sender yet. `src/server/email.ts` writes each message to
+`app.email_outbox` through `app.outbox_add`, and nothing leaves the machine.
+
+- A message may name a `secret` (the sign-in email names its code). The outbox
+  keeps it only on this machine's in-process database (PGlite, no
+  `DATABASE_URL`), where the outbox is how a developer or a browser test reads
+  the code, and the code is dead after 10 minutes anyway. With a real
+  database the outbox stores the message with `[not kept]` in place of the
+  code, in the subject and the body. A code that is stored nowhere cannot leak
+  from a backup or an export.
+- The browser-test route `/api/v1/test/outbox` still reads codes, because it
+  only ever works on the in-process database. The route tests read codes from
+  the mail the sender was handed (`tests/unit/server/harness.ts`), which works
+  on PGlite and on a real Postgres server alike.
+- Outbox rows are never deleted. The web app's database login can only add
+  rows, so blanking or deleting old rows needs a database function (a
+  migration).
+
+When a real sender is wired (on the owner's word):
+
+1. Send the message straight from the sender. Do not write the code to the
+   outbox first; if the outbox stays as a record of what was sent, keep
+   `outboxCopy(email, false)` there, never the code.
+2. Do not log the message body or subject, and turn off any "store message
+   content" setting of the email service.
+3. Decide whether the code stays in the subject line, which shows on a locked
+   phone's screen.
+4. Keep `BB_TEST_HOOKS` off everywhere but this machine (the settings already
+   refuse it with `DATABASE_URL`).
+
 ## Rules a route must never break
 
 1. The shop, the person and their role come from the server, never from
@@ -372,8 +495,8 @@ page that works from what the phone already holds, and a small service worker
 
 ### The timer page (`/timer`)
 
-- `src/app/timer/page.tsx` is a static page: the same HTML for everyone, with
-  nothing personal in it (it never reads a cookie or the session). The marker
+- `src/app/timer/page.tsx` is the same HTML for everyone (apart from its
+  script nonce), with nothing personal in it (it never reads a cookie or the session). The marker
   `data-bb-page="timer"` is how the worker knows it fetched this page.
 - `TimerPage.tsx` reads, in the browser only, what this phone keeps for the
   signed-in person: the running timer, the entries waiting to send, and a short
@@ -444,8 +567,14 @@ list without a decision row in `docs/DECISIONS.md` and a test.
   `VERSION`. Change `VERSION` in `sw.js` whenever its rules change.
 - `/timer` is also sent with `no-cache`, so the browser never shows an old page
   while online.
-- `worker-src 'self'` was already in the content policy. Nothing else in it
-  changed (`tests/e2e/headers.spec.ts` checks the whole line).
+- `/timer` is rendered for each request like every page, so each answer
+  carries its own script nonce and its own content policy. The worker keeps
+  the two together (the kept answer keeps its headers), so the kept page runs
+  under the policy it came with and nowhere else. The nonce in a kept copy is
+  reused each time that copy opens with no signal; that is safe because the
+  page holds nothing anyone typed (see "The content policy and the other
+  security headers"). `tests/e2e/service-worker.spec.ts` proves the kept page
+  runs with no signal and nothing refused.
 
 **What does not work with no signal:** quotes (making, sending, the customer's
 page), starting a new job, photos and receipts, the job screens, settings.

@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 import { createPgDb, createPgliteDb, migrate, type DbConnection } from "@benchbook/db";
 import { loadConfig, setConfigForTests, type Config } from "@/server/config";
 import { setDbForTests } from "@/server/db";
-import { setEmailSenderForTests } from "@/server/email";
+import { outboxSender, setEmailSenderForTests, type Email } from "@/server/email";
 import { MemoryRateLimiter, setRateLimiterForTests } from "@/server/rate-limit";
 import { POST as requestCodeRoute } from "@/app/api/v1/auth/request-code/route";
 import { POST as verifyCodeRoute } from "@/app/api/v1/auth/verify-code/route";
@@ -106,9 +106,27 @@ export async function startServer(env: Record<string, string> = {}): Promise<DbC
   setConfigForTests(testConfig(env));
   setDbForTests(app);
   setRateLimiterForTests(new MemoryRateLimiter());
-  setEmailSenderForTests(undefined);
+  sentMail.clear();
+  setEmailSenderForTests(recordingSender);
   return db;
 }
+
+/**
+ * Every message the routes send in these tests, newest last per address, as
+ * the sender got it (with its code). The real outbox is written too, as
+ * always; on a real Postgres server it does not keep the code, so tests read
+ * codes from here.
+ */
+const sentMail = new Map<string, Email[]>();
+
+const recordingSender = {
+  async send(email: Email) {
+    const list = sentMail.get(email.to) ?? [];
+    list.push(email);
+    sentMail.set(email.to, list);
+    await outboxSender.send(email);
+  },
+};
 
 export async function stopServer(db: DbConnection): Promise<void> {
   setDbForTests(undefined);
@@ -167,14 +185,11 @@ export function call(handler: Handler, path: string, options: CallOptions = {}) 
   return handler(req, { params: Promise.resolve(options.params ?? {}) });
 }
 
-/** The newest code emailed to an address, read from the outbox (PGlite runs as superuser). */
-export async function latestCode(db: DbConnection, email: string): Promise<string> {
-  const r = await db.query<{ body: string }>(
-    "select body from app.email_outbox where to_email = $1 order by created_at desc, id desc limit 1",
-    [email.toLowerCase()],
-  );
-  const code = /\b(\d{6})\b/.exec(r.rows[0]?.body ?? "")?.[1];
-  if (!code) throw new Error(`no code in the outbox for ${email}`);
+/** The newest code emailed to an address, as the sender got it. */
+export async function latestCode(_db: DbConnection, email: string): Promise<string> {
+  const newest = sentMail.get(email.toLowerCase())?.at(-1);
+  const code = /\b(\d{6})\b/.exec(newest?.text ?? "")?.[1];
+  if (!code) throw new Error(`no code was emailed to ${email}`);
   return code;
 }
 

@@ -105,7 +105,9 @@ test("a wrong code shows its message next to the field", async ({ page }) => {
   const field = page.getByLabel("6-number code");
   await field.fill(wrong);
   await page.getByRole("button", { name: "Sign in" }).click();
-  const message = "That code is not right. You can try 4 more times.";
+  // The same words for every code that does not work, so they say nothing about the address.
+  const message =
+    "That code did not work. Check the newest email. A code stops working after 10 minutes, or after 5 wrong tries. Then ask for a new one.";
   await expect(page.getByText(message)).toBeVisible();
   await expect(field).toHaveAttribute("aria-invalid", "true");
   await expect(field).toHaveAccessibleDescription(`Problem: ${message}`);
@@ -245,7 +247,7 @@ for (const scheme of ["light", "dark"] as const) {
       await askForCode(page, uniqueEmail(`a11y${scheme}`));
       await page.getByLabel("6-number code").fill("000000");
       await page.getByRole("button", { name: "Sign in" }).click();
-      await expect(page.getByText(/That code is not right/)).toBeVisible();
+      await expect(page.getByText(/That code did not work/)).toBeVisible();
       await settle(page);
       expect(await seriousFindings(page)).toEqual([]);
     });

@@ -32,6 +32,12 @@ export interface Config {
   testHooks: boolean;
   /** Multiplies every rate limit. Above 1 only for local browser tests on PGlite. */
   rateLimitScale: number;
+  /**
+   * Where rate limits are counted. Only "memory" (this server process) exists
+   * for now; a shared store is added in src/server/rate-limit.ts and named here
+   * before the app runs on more than one server.
+   */
+  rateLimitStore: "memory";
   production: boolean;
 }
 
@@ -52,6 +58,9 @@ const Env = z.object({
   EMAIL_MODE: z.enum(["outbox"], { error: "EMAIL_MODE can only be outbox for now" }).optional(),
   BB_TEST_HOOKS: z.enum(["0", "1"], { error: "BB_TEST_HOOKS must be 0 or 1" }).optional(),
   RATE_LIMIT_SCALE: z.coerce.number().int().min(1).max(1000).optional(),
+  RATE_LIMIT_STORE: z
+    .enum(["memory"], { error: "RATE_LIMIT_STORE can only be memory for now" })
+    .optional(),
 });
 
 export class ConfigError extends Error {
@@ -120,6 +129,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     emailMode: e.EMAIL_MODE ?? "outbox",
     testHooks,
     rateLimitScale: realDb ? 1 : (e.RATE_LIMIT_SCALE ?? 1),
+    rateLimitStore: e.RATE_LIMIT_STORE ?? "memory",
     production,
   };
 }
