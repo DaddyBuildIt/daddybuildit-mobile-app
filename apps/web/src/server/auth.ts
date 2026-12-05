@@ -23,7 +23,8 @@ export type RequestCodeResult = "sent" | "too_many" | "invalid_email";
 
 /**
  * Makes a new code for the address and emails it. "too_many" (5 codes an
- * hour for one address) sends nothing; the route answers it exactly like
+ * hour for one address, or 20 wrong tries on its codes in the last 24 hours;
+ * see migration 0011) sends nothing; the route answers it exactly like
  * "sent", so no one can learn anything about an address.
  */
 export async function requestCode(email: string): Promise<RequestCodeResult> {

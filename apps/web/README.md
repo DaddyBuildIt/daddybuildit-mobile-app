@@ -315,7 +315,9 @@ process per request):
 
 The proxy counts openings of the customer's page with the same limiter, so it
 moves with it. Rate limits do not replace the database's own limits (5 codes
-an hour per address, 5 tries per code), which already hold across servers.
+an hour per address, 5 tries per code, and since migration 0011 no new code
+for an address with 20 wrong tries in the last 24 hours), which already hold
+across servers.
 
 ## The mail outbox and sign-in codes
 

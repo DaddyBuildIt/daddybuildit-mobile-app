@@ -123,6 +123,59 @@ describe("one-time codes", () => {
   });
 });
 
+describe("the daily cap on wrong tries (migration 0011)", () => {
+  /** Moves every code of the address back in time, as if it were asked for that long ago. */
+  const age = (email: string, interval: string) =>
+    db.query(
+      "update app.login_codes set created_at = created_at - $2::interval, expires_at = expires_at - $2::interval where email = $1",
+      [email, interval],
+    );
+
+  /** Asks for a code and gets it wrong `wrong` times. */
+  async function guess(email: string, wrong: number): Promise<void> {
+    expect(await requestCode(email, "987654")).toBe("sent");
+    for (let i = 0; i < wrong; i++) await verify(email, `10000${i}`);
+  }
+
+  it("gives no new code for a day once an address has had 20 wrong tries", async () => {
+    const email = "guessed.demo@example.com";
+    for (let i = 0; i < 4; i++) await guess(email, 5); // 20 wrong tries, four codes this hour
+    expect(await requestCode(email, "123123")).toBe("too_many");
+    // An hour later the hourly limit is clear, but the day is not.
+    await age(email, "23 hours");
+    expect(await requestCode(email, "123123")).toBe("too_many");
+    // A day after those tries, codes come again.
+    await age(email, "1 hour 1 minute");
+    expect(await requestCode(email, "123123")).toBe("sent");
+    expect((await verify(email, "123123")).status).toBe("ok");
+  });
+
+  it("counts wrong tries over the last 24 hours, not codes, so asking often or mistyping a few times never shuts a person out", async () => {
+    const email = "forgetful.demo@example.com";
+    // 19 wrong tries in a day (one short of the cap), spread over four codes.
+    await guess(email, 5);
+    await guess(email, 5);
+    await guess(email, 5);
+    await guess(email, 4);
+    await age(email, "2 hours");
+    // Asking again and again (25 codes in the day, five an hour) is never capped for the day.
+    for (let hour = 0; hour < 5; hour++) {
+      for (let i = 0; i < 5; i++) expect(await requestCode(email, `20000${i}`)).toBe("sent");
+      expect(await requestCode(email, "200009")).toBe("too_many"); // the hourly limit, as before
+      await age(email, "1 hour 1 minute");
+    }
+    expect(await requestCode(email, "424242")).toBe("sent");
+    expect((await verify(email, "424242")).status).toBe("ok");
+  });
+
+  it("is per address: another address is not touched", async () => {
+    const email = "target.demo@example.com";
+    for (let i = 0; i < 4; i++) await guess(email, 5);
+    expect(await requestCode(email, "111222")).toBe("too_many");
+    expect(await requestCode("bystander.demo@example.com", "111222")).toBe("sent");
+  });
+});
+
 describe("sessions", () => {
   it("are found by the hash of their token, and gone after signing out", async () => {
     await requestCode("sam.demo@example.com", "777777");
