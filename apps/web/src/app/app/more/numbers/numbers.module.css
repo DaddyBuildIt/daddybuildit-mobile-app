@@ -134,19 +134,19 @@
   box-sizing: border-box;
   width: 100%;
   height: 12px;
-  border: 2px solid var(--line-soft);
+  border: 2px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   overflow: hidden;
 }
 .fill {
-  fill: var(--accent);
+  fill: var(--good);
 }
 .fillLoss {
   fill: var(--warn);
 }
 .fillQuoted {
-  fill: var(--line);
+  fill: var(--muted);
 }
 .chips {
   display: flex;

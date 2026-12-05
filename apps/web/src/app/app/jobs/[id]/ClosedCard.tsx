@@ -18,38 +18,42 @@ export function ClosedCard({ env }: { env: JobEnv }) {
   if (job.status !== "closed") return null;
   if (!closeout) {
     return (
-      <Card title="This job is closed">
-        <p>It takes no more changes.</p>
-      </Card>
+      <div id="closed-card" tabIndex={-1} role="group" aria-label="This job is closed">
+        <Card title="This job is closed">
+          <p>It takes no more changes.</p>
+        </Card>
+      </div>
     );
   }
   const snapshot = closeout.snapshot;
   return (
-    <Card title="What this job paid">
-      <div className="stack">
-        <div>
-          <StatusChip tone="neutral">Closed</StatusChip>
-        </div>
-        <p>
-          Closed on {formatWithZone(closeout.closedAt, timeZone)}. This is kept exactly as it was
-          when you closed it. Nothing here can be changed.
-        </p>
-        {overLabel(closeout.overReason) ? (
+    <div id="closed-card" tabIndex={-1} role="group" aria-label="What this job paid">
+      <Card title="What this job paid">
+        <div className="stack">
+          <div>
+            <StatusChip tone="neutral">Closed</StatusChip>
+          </div>
           <p>
-            Why it ran over: <strong>{overLabel(closeout.overReason)}</strong>
+            Closed on {formatWithZone(closeout.closedAt, timeZone)}. This is kept exactly as it was
+            when you closed it. Nothing here can be changed.
           </p>
-        ) : null}
-        {snapshot ? (
-          <CloseoutNumbers numbers={snapshot} label="Close-out" />
-        ) : (
-          <Notice tone="info">
-            This close-out was saved in an older form, so only the totals are shown. The price was{" "}
-            {formatCents(closeout.priceCents)}, the real cost was{" "}
-            {formatCents(closeout.actualCostCents)}, and each hour paid{" "}
-            {perHourText(closeout.profitPerHourCents)}.
-          </Notice>
-        )}
-      </div>
-    </Card>
+          {overLabel(closeout.overReason) ? (
+            <p>
+              Why it ran over: <strong>{overLabel(closeout.overReason)}</strong>
+            </p>
+          ) : null}
+          {snapshot ? (
+            <CloseoutNumbers numbers={snapshot} label="Close-out" />
+          ) : (
+            <Notice tone="info">
+              This close-out was saved in an older form, so only the totals are shown. The price was{" "}
+              {formatCents(closeout.priceCents)}, the real cost was{" "}
+              {formatCents(closeout.actualCostCents)}, and each hour paid{" "}
+              {perHourText(closeout.profitPerHourCents)}.
+            </Notice>
+          )}
+        </div>
+      </Card>
+    </div>
   );
 }

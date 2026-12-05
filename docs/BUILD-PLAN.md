@@ -38,14 +38,16 @@ web address, Stripe) needs his yes, because each costs money or an account.
         against the maker's own estimate before any lesson was applied, so a
         lesson in use is not offered for removal
 - [x] 10. Export, delete account, events, audit log
-- [ ] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop
+- [x] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop
   - [x] 11a. Security: a fresh nonce on every page and nothing inline, one
         answer for a sign-in code that does not work, a rate-limit store that
         can be swapped, no sign-in code kept on a real database
   - [x] 11b. Phone housekeeping: sign-out with unsent time, fresher kept
         jobs, a cap on receipt photos, old idempotency keys removed
-  - [ ] 11c. Accessibility pass over the newest screens and one browser run
-        of the whole core loop at phone size, from a new shop to a closed job
+  - [x] 11c. Accessibility pass over the newest screens and one browser run
+        of the whole core loop at phone size, from a new shop to a closed job.
+        Done on Chromium. Still owed: the WebKit run and a person using a
+        screen reader on a real phone (docs/GO-LIVE.md test 8)
 - [ ] 12. Final check by a senior reviewer, and the list of what waits for the owner
 - [ ] 13. What the numbers tell the maker. The owner said on 2026-12-05 that
       the app must be "much more complete and excellent" in how data is
@@ -198,3 +200,10 @@ web address, Stripe) needs his yes, because each costs money or an account.
   quote, so "where did they come from" is kept on the quote there.
 - `server/jobs/store.ts` and `server/jobs/change-orders.ts` import each
   other. It works; untangle it when either next changes.
+- Every error under a field is now read out the moment it shows. A form with
+  several errors at once reads each one. If that is too much on a real screen
+  reader, read out only the errors that appear after a press of the button.
+- Focus moves and announcements on the newest screens are proven by tests
+  only. Nobody has used them with a real screen reader yet.
+- "Clear my choice" does not say what it clears. Fine while a screen has one;
+  if two ever share a screen, give each a longer name and update its tests.

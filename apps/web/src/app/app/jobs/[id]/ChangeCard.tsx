@@ -2,7 +2,7 @@
 
 import { formatCents } from "@benchbook/engine";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   Button,
   ButtonLink,
@@ -61,6 +61,19 @@ export function ChangeCard({ env }: { env: JobEnv }) {
   const [busy, setBusy] = useState<"start" | "drop" | null>(null);
   const [problem, setProblem] = useState<string>();
   const [notice, setNotice] = useState<string>();
+  // Focus has to land somewhere sensible when the button that had it goes away.
+  const top = useRef<HTMLDivElement>(null);
+  const focusDrop = useRef(false);
+  const focusTop = useRef(false);
+  useEffect(() => {
+    if (asking) document.getElementById("change-keep")?.focus();
+    else if (focusDrop.current) document.getElementById("change-drop")?.focus();
+    focusDrop.current = false;
+  }, [asking]);
+  useEffect(() => {
+    if (notice && focusTop.current) top.current?.focus();
+    focusTop.current = false;
+  }, [notice]);
 
   const open = openChange(job.changeOrders);
   const past = job.changeOrders.filter((c) => c !== open);
@@ -107,6 +120,7 @@ export function ChangeCard({ env }: { env: JobEnv }) {
     dropKey.done();
     setJob(res.data.job);
     setReason("");
+    focusTop.current = true;
     setNotice("The change is dropped. The job keeps the version it has.");
   }
 
@@ -114,10 +128,14 @@ export function ChangeCard({ env }: { env: JobEnv }) {
     <Card title="Change this job">
       <div className="stack">
         {problem ? <Notice tone="error">{problem}</Notice> : null}
-        {notice ? <Notice tone="success">{notice}</Notice> : null}
+        {notice ? (
+          <div ref={top} tabIndex={-1}>
+            <Notice tone="success">{notice}</Notice>
+          </div>
+        ) : null}
 
         {open ? (
-          <div className="stack" aria-label="The change waiting">
+          <div className="stack" role="group" aria-label="The change waiting">
             <div>
               <StatusChip tone={TONE[open.state]}>{CHANGE_STATE_LABEL[open.state]}</StatusChip>
             </div>
@@ -143,7 +161,14 @@ export function ChangeCard({ env }: { env: JobEnv }) {
                   >
                     Yes, drop this change
                   </Button>
-                  <Button variant="secondary" onClick={() => setAsking(false)}>
+                  <Button
+                    variant="secondary"
+                    id="change-keep"
+                    onClick={() => {
+                      focusDrop.current = true;
+                      setAsking(false);
+                    }}
+                  >
                     Keep it
                   </Button>
                 </ButtonRow>
@@ -153,7 +178,7 @@ export function ChangeCard({ env }: { env: JobEnv }) {
                 <ButtonLink href={`/app/quotes/${job.quoteId}`}>
                   {open.state === "draft" ? "Change and send it" : "See the change"}
                 </ButtonLink>
-                <Button variant="secondary" onClick={() => setAsking(true)}>
+                <Button variant="secondary" id="change-drop" onClick={() => setAsking(true)}>
                   Drop this change
                 </Button>
               </ButtonRow>

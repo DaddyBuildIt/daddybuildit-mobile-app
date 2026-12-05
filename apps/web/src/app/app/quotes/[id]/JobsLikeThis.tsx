@@ -42,34 +42,42 @@ export function JobsLikeThis({ kindId }: { kindId: string }) {
   }, [kindId]);
 
   // An answer for another kind, or for none, is never shown.
-  if (!kindId || !shown || shown.kindId !== kindId || shown.view.jobs === 0) return null;
+  const hidden = !kindId || !shown || shown.kindId !== kindId || shown.view.jobs === 0;
+  // The status is always on the page, so it can say the card appeared without taking focus.
+  if (hidden) return <div role="status" className="bb-sr-only" />;
   const v = shown.view;
   const worst = v.worstStage;
   return (
-    <Card title="Jobs like this">
-      <div className="stack">
-        <p>
-          You have closed {countText(v.jobs, "job", "jobs")} of this kind ({v.kind.name}).{" "}
-          {hourSentence(v)}
-        </p>
-        {worst ? (
-          <p>
-            {worst.stage} ran over the most: {formatMinutes(worst.differenceMinutes)} over
-            {worst.percentOver === null ? "" : `, ${percentGapText(worst.percentOver)}`}.
-          </p>
-        ) : (
-          <p>No stage ran over its quoted time.</p>
-        )}
-        <p className="bb-help">
-          This is only for your information. It does not change anything in this quote.
-        </p>
-        <p>
-          <Link href="/app/more/lessons">What your jobs taught you</Link>
-        </p>
-        <p>
-          <Link href="/app/more/numbers">Your numbers</Link>
-        </p>
+    <>
+      <div role="status" className="bb-sr-only">
+        Jobs like this: you have closed {countText(v.jobs, "job", "jobs")} of this kind. See the
+        note below.
       </div>
-    </Card>
+      <Card title="Jobs like this">
+        <div className="stack">
+          <p>
+            You have closed {countText(v.jobs, "job", "jobs")} of this kind ({v.kind.name}).{" "}
+            {hourSentence(v)}
+          </p>
+          {worst ? (
+            <p>
+              {worst.stage} ran over the most: {formatMinutes(worst.differenceMinutes)} over
+              {worst.percentOver === null ? "" : `, ${percentGapText(worst.percentOver)}`}.
+            </p>
+          ) : (
+            <p>No stage ran over its quoted time.</p>
+          )}
+          <p className="bb-help">
+            This is only for your information. It does not change anything in this quote.
+          </p>
+          <p>
+            <Link href="/app/more/lessons">What your jobs taught you</Link>
+          </p>
+          <p>
+            <Link href="/app/more/numbers">Your numbers</Link>
+          </p>
+        </div>
+      </Card>
+    </>
   );
 }

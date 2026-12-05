@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Button, Notice, TextInput } from "@/ui";
 import { apiPost } from "@/lib/api-client";
 import { formatWithZone } from "@/lib/format-time";
@@ -34,6 +34,11 @@ export function ApproveForm({
   const [nameProblem, setNameProblem] = useState<string>();
   const [problem, setProblem] = useState<string>();
   const [done, setDone] = useState<Done | null>(null);
+  // The form goes away once approved, so the answer takes focus.
+  const answer = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (done) answer.current?.focus();
+  }, [done]);
 
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
@@ -66,11 +71,13 @@ export function ApproveForm({
 
   if (done) {
     return (
-      <Notice tone="success" title="Approved">
-        {done.already
-          ? `This ${what} was already approved on ${done.when}.`
-          : `You approved this ${what} on ${done.when}. The shop can see it now.`}
-      </Notice>
+      <div ref={answer} tabIndex={-1}>
+        <Notice tone="success" title="Approved">
+          {done.already
+            ? `This ${what} was already approved on ${done.when}.`
+            : `You approved this ${what} on ${done.when}. The shop can see it now.`}
+        </Notice>
+      </div>
     );
   }
 

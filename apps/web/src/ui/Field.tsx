@@ -46,7 +46,7 @@ export function Field({ label, help, error, id, className, children }: FieldProp
         </span>
       ) : null}
       {error ? (
-        <span className="bb-error" id={errorId}>
+        <span className="bb-error" id={errorId} role="alert">
           <span className="bb-sr-only">Problem: </span>
           {error}
         </span>
