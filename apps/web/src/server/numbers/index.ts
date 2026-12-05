@@ -2,8 +2,11 @@ import "server-only";
 import type { Db } from "@benchbook/db";
 import {
   computeClosedJobInsights,
+  computeLostReasons,
+  computeOverReasons,
   computeQuoteOutcomes,
   computeShopRateCheck,
+  computeWinsBySource,
   computeWorkBooked,
   isEngineError,
 } from "@benchbook/engine";
@@ -17,8 +20,11 @@ import { readQuotes } from "./quotes";
 /**
  * Shop numbers: the answers a shop's own records give. Read only. Every
  * figure is worked by the engine (`computeClosedJobInsights`, `computeQuoteOutcomes`,
- * `computeWorkBooked`, `computeShopRateCheck`, `computeFollowUps`) from rows read inside the caller's
- * transaction, so row security keeps one shop's numbers from another.
+ * `computeWorkBooked`, `computeShopRateCheck`, `computeFollowUps`, `computeLostReasons`,
+ * `computeOverReasons`, `computeWinsBySource`) from rows read inside the caller's
+ * transaction, so row security keeps one shop's numbers from another. The three
+ * breakdowns read the same rows as closed jobs and how quotes end, so they
+ * cover the same period and add up to the same counts.
  */
 
 /** Weeks of logged time behind the pace and behind the shop rate check. */
@@ -36,11 +42,10 @@ export async function shopNumbers(
   const rate = await getShopRate(tx, shop.id);
   const shopRateCents = rate?.rateCents ?? null;
 
-  const closedJobs = computeClosedJobInsights({
-    jobs: await readClosedJobs(tx, shop.id, shop.timeZone, days),
-    shopRateCents,
-  });
-  const quotes = computeQuoteOutcomes({ quotes: await readQuotes(tx, shop.id, days) });
+  const closedRows = await readClosedJobs(tx, shop.id, shop.timeZone, days);
+  const closedJobs = computeClosedJobInsights({ jobs: closedRows, shopRateCents });
+  const quoteRows = await readQuotes(tx, shop.id, days);
+  const quotes = computeQuoteOutcomes({ quotes: quoteRows });
 
   const weekly = await readWeeklyMinutes(tx, shop.id, RATE_CHECK_WEEKS);
   const workBooked = computeWorkBooked({
@@ -68,5 +73,8 @@ export async function shopNumbers(
     followUps: await followUpsFor(tx, shop.id),
     shopRateCheck,
     weeks: { pace: PACE_WEEKS, rateCheck: RATE_CHECK_WEEKS },
+    lostReasons: computeLostReasons({ quotes: quoteRows }),
+    overReasons: computeOverReasons({ jobs: closedRows }),
+    sources: computeWinsBySource({ quotes: quoteRows }),
   };
 }

@@ -1,3 +1,4 @@
+import { OVER_REASONS } from "@benchbook/engine";
 import { z } from "zod";
 import { api, created } from "@/server/api";
 import { idOr404 } from "@/server/ids";
@@ -8,7 +9,7 @@ import { kindLessons } from "@/server/suggestions";
 export const dynamic = "force-dynamic";
 
 /**
- * POST /api/v1/jobs/[id]/close-out {}  (Idempotency-Key required)
+ * POST /api/v1/jobs/[id]/close-out { overReason? }  (Idempotency-Key required)
  *   -> 201 { job, closeout, lessons }
  *
  * Closes the job for good: works quoted against actual with the engine, stores
@@ -22,16 +23,28 @@ export const dynamic = "force-dynamic";
  *   (never a second row), with a new key or the same one.
  * - Another shop's job (or an id that is not one) is a plain 404.
  * - Any member of the shop may close a job, as they may log its time.
+ * - `overReason` (optional): why the job ran over, one of underestimated,
+ *   customer_changes, materials, rework, interruptions or other (anything
+ *   else is 400 `invalid`). It is written with the close-out and frozen with it
+ *   (`closeout.overReason`). Closing an already closed job again changes
+ *   nothing, the reason included.
  */
 export const POST = api.post({
   auth: "shop",
   params: z.object({ id: z.string().max(64) }),
-  body: z.object({}),
+  body: z.object({
+    overReason: z
+      .enum(OVER_REASONS, {
+        error:
+          "Pick why it ran over: underestimated, customer changes, materials, rework, interruptions, or other.",
+      })
+      .nullish(),
+  }),
   idempotency: "required",
-  handler: async ({ params, shop, run }) => {
+  handler: async ({ params, body, shop, run }) => {
     const id = idOr404(params.id, "job");
     const out = await run(async (tx) => {
-      const closed = await closeOutJob(tx, shop.id, id);
+      const closed = await closeOutJob(tx, shop.id, id, body.overReason ?? null);
       return {
         created: closed.created,
         job: await getJobDetail(tx, shop.id, id),
@@ -39,7 +52,7 @@ export const POST = api.post({
         lessons: await kindLessons(tx, shop.id, closed.kindId),
       };
     });
-    const body = { job: out.job, closeout: out.closeout, lessons: out.lessons };
-    return out.created ? created(body) : body;
+    const answer = { job: out.job, closeout: out.closeout, lessons: out.lessons };
+    return out.created ? created(answer) : answer;
   },
 });

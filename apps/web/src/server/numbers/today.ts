@@ -29,7 +29,9 @@ interface WaitingRow extends WaitingQuote {
 
 /**
  * Quotes still waiting on the customer: the newest sent version's price and
- * send time. A quote that has a job is not waiting, even while a change to the
+ * send time, and when the customer last opened that version and how many
+ * times (over all its links, since the maker can make a new link for the same
+ * version). A quote that has a job is not waiting, even while a change to the
  * job is out with the customer: the work is won, and the change shows on the
  * job's own page.
  */
@@ -40,16 +42,26 @@ async function readWaiting(tx: Db, shopId: string): Promise<WaitingRow[]> {
     customer_name: string | null;
     price_cents: number;
     sent_ms: string;
+    last_opened_ms: string | null;
+    times_opened: string;
   }>(
     `select q.id, q.title, c.name as customer_name, v.price_cents,
-            (extract(epoch from v.sent_at) * 1000)::bigint::text as sent_ms
+            (extract(epoch from v.sent_at) * 1000)::bigint::text as sent_ms,
+            (extract(epoch from o.last_opened_at) * 1000)::bigint::text as last_opened_ms,
+            o.times_opened::text as times_opened
        from app.quotes q
        left join app.customers c on c.org_id = q.org_id and c.id = q.customer_id
        join lateral (
-         select price_cents, sent_at from app.quote_versions
+         select id, price_cents, sent_at from app.quote_versions
           where org_id = q.org_id and quote_id = q.id and sent_at is not null
           order by version_no desc limit 1
        ) v on true
+       join lateral (
+         select max(l.last_opened_at) as last_opened_at,
+                coalesce(sum(l.times_opened), 0) as times_opened
+           from app.share_links l
+          where l.org_id = q.org_id and l.quote_version_id = v.id
+       ) o on true
       where q.org_id = $1 and q.status = 'sent'
         and not exists (select 1 from app.jobs j where j.org_id = q.org_id and j.quote_id = q.id)
       order by v.sent_at, q.id`,
@@ -61,10 +73,17 @@ async function readWaiting(tx: Db, shopId: string): Promise<WaitingRow[]> {
     customerName: q.customer_name,
     priceCents: q.price_cents,
     sentAtMs: Number(q.sent_ms),
+    lastOpenedAtMs: q.last_opened_ms === null ? null : Number(q.last_opened_ms),
+    timesOpened: Number(q.times_opened),
   }));
 }
 
-/** Quotes sent more than 5 days ago with no answer, oldest first, with who they are for. */
+/**
+ * Quotes sent more than 5 days ago with no answer, oldest first, with who they
+ * are for and whether the customer has opened them (`opened`, `timesOpened`,
+ * `daysSinceOpened`), so a screen can say "opened 3 days ago, no answer" or
+ * "not opened yet".
+ */
 export async function followUpsFor(tx: Db, shopId: string, nowMs = Date.now()) {
   const waiting = await readWaiting(tx, shopId);
   const result = computeFollowUps({ quotes: waiting, nowMs });

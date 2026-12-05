@@ -31,9 +31,11 @@ export const GET = api.get({
 });
 
 /**
- * PATCH /api/v1/customers/[id] { name?, email?, phone?, note? } -> { customer }
+ * PATCH /api/v1/customers/[id] { name?, email?, phone?, note?, source? } -> { customer }
  *
- * A field left out stays as it is; a blank or null email, phone or note clears it.
+ * A field left out stays as it is; a blank or null email, phone or note clears
+ * it, and a null source clears it. `source` is one of the codes listed at
+ * POST /api/v1/customers (anything else is 400 `invalid`).
  */
 export const PATCH = api.patch({
   auth: "shop",
@@ -47,7 +49,8 @@ export const PATCH = api.patch({
             set name = coalesce($3, name),
                 email = case when $4::boolean then $5 else email end,
                 phone = case when $6::boolean then $7 else phone end,
-                note = case when $8::boolean then $9 else note end
+                note = case when $8::boolean then $9 else note end,
+                source = case when $10::boolean then $11 else source end
           where id = $1 and org_id = $2
           returning ${CUSTOMER_COLUMNS}`,
         [
@@ -60,6 +63,8 @@ export const PATCH = api.patch({
           body.phone ?? null,
           body.note !== undefined,
           body.note ?? null,
+          body.source !== undefined,
+          body.source ?? null,
         ],
       );
       return r.rows[0];

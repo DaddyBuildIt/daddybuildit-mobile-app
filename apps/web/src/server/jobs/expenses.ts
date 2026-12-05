@@ -242,9 +242,9 @@ export async function addReceipt(
       }
       const where = receiptPath(shopId, fileId, image.ext);
       await tx.query(
-        `insert into app.files (id, org_id, kind, storage_path, content_type, size_bytes)
-         values ($1, $2, 'receipt', $3, $4, $5)`,
-        [fileId, shopId, where, image.contentType, bytes.byteLength],
+        `insert into app.files (id, org_id, kind, storage_path, content_type, size_bytes, job_id)
+         values ($1, $2, 'receipt', $3, $4, $5, $6)`,
+        [fileId, shopId, where, image.contentType, bytes.byteLength, jobId],
       );
       written.path = where;
       await getFileStore().put(where, bytes, image.contentType);

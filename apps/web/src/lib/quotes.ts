@@ -1,4 +1,4 @@
-import type { QuoteInput, QuoteResult } from "@benchbook/engine";
+import type { LostReason, QuoteInput, QuoteResult } from "@benchbook/engine";
 
 /**
  * The engine input as a draft keeps it: the engine reads every field but two. `lessonsApplied`
@@ -141,6 +141,22 @@ export interface QuoteDetail {
   jobId?: string | null;
   /** When the newest version is a change to the job: its reason and the earlier total. */
   change?: QuoteChange | null;
+  /** Why the customer said no, when the maker said (a declined quote only). */
+  lostReason?: LostReason | null;
+  /**
+   * The customer opening the current link: the newest link made for a version
+   * that counts. Null when the quote has no link yet. `timesOpened` 0 (and no
+   * times) is "not opened yet".
+   */
+  opened?: LinkOpened | null;
+}
+
+/** When the customer opened one link, as the database recorded it. */
+export interface LinkOpened {
+  linkCreatedAt: string;
+  firstOpenedAt: string | null;
+  lastOpenedAt: string | null;
+  timesOpened: number;
 }
 
 /** What a 409 "the price changed" carries, so the screen can refresh. */

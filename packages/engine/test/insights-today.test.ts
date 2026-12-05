@@ -56,8 +56,22 @@ describe("quotes to follow up", () => {
       count: 2,
       valueCents: 35_050,
       quotes: [
-        { id: "q1", priceCents: 10_000, daysWaiting: 10 },
-        { id: "q2", priceCents: 25_050, daysWaiting: 6 },
+        {
+          id: "q1",
+          priceCents: 10_000,
+          daysWaiting: 10,
+          opened: false,
+          timesOpened: 0,
+          daysSinceOpened: null,
+        },
+        {
+          id: "q2",
+          priceCents: 25_050,
+          daysWaiting: 6,
+          opened: false,
+          timesOpened: 0,
+          daysSinceOpened: null,
+        },
       ],
     });
   });

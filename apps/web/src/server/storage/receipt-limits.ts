@@ -22,9 +22,8 @@ export const UNUSED_PHOTOS_PER_SWEEP = 25;
  * Returns the stored paths, so the caller can remove the bytes once its
  * transaction has committed (never before: a rollback brings the rows back).
  *
- * The `files` table does not say which job a photo was meant for, so this
- * sweeps the whole shop. That is safe: an unused photo a day old belongs to no
- * expense, whichever job it was for.
+ * This sweeps the whole shop, whichever job each photo was added to. That is
+ * safe: an unused photo a day old belongs to no expense.
  */
 export async function sweepUnusedReceipts(tx: Db, shopId: string): Promise<string[]> {
   const gone = await tx.query<{ storage_path: string }>(
@@ -45,22 +44,20 @@ export async function sweepUnusedReceipts(tx: Db, shopId: string): Promise<strin
 }
 
 /**
- * How many receipt photos count against this job: those attached to its
- * expenses, plus the shop's photos that are not attached to anything yet (at
- * most a day old once swept). The table does not link a photo to a job until
- * it is attached, so a photo waiting to be attached counts against whichever
- * job is adding one. That only ever errs on the side of fewer.
+ * How many receipt photos count against this job: the photos added to this
+ * job (each records its job since migration 0008, attached to an expense or
+ * not yet), plus any other photo attached to one of its expenses (a photo
+ * added before 0008 has no job, and counts here once attached). Each photo is
+ * counted once. Another job's unattached photos never count here.
  */
 export async function receiptPhotosCounted(tx: Db, shopId: string, jobId: string): Promise<number> {
   const r = await tx.query<{ n: number }>(
     `select count(*)::int as n from (
+       select f.id from app.files f
+        where f.org_id = $1 and f.job_id = $2 and f.kind = 'receipt'
+       union
        select receipt_file_id as id from app.expenses
         where org_id = $1 and job_id = $2 and receipt_file_id is not null
-       union
-       select f.id from app.files f
-        where f.org_id = $1 and f.kind = 'receipt'
-          and not exists (
-            select 1 from app.expenses e where e.org_id = $1 and e.receipt_file_id = f.id)
      ) counted`,
     [shopId, jobId],
   );

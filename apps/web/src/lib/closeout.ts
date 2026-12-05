@@ -2,6 +2,7 @@ import {
   formatCents,
   type CloseoutResult,
   type JobCheckResult,
+  type OverReason,
   type StageMinutes,
 } from "@benchbook/engine";
 import { formatMinutes } from "./quotes";
@@ -58,6 +59,8 @@ export interface CloseoutView {
   /** Null when no time was logged (the database column holds 0 then). */
   profitPerHourCents: number | null;
   snapshot: CloseoutSnapshot | null;
+  /** Why the job ran over, when the maker said at close-out: a code from OVER_REASONS. */
+  overReason: OverReason | null;
 }
 
 /** Reads a stored snapshot. Anything that does not have the shape gives null, never a guess. */

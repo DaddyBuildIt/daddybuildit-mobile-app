@@ -340,6 +340,9 @@ describe("GET /api/v1/numbers/today", () => {
           customerName: null,
           priceCents: 61_520,
           daysWaiting: 9,
+          opened: false,
+          timesOpened: 0,
+          daysSinceOpened: null,
         },
         {
           id: middleQuote,
@@ -347,6 +350,9 @@ describe("GET /api/v1/numbers/today", () => {
           customerName: null,
           priceCents: 61_520,
           daysWaiting: 6,
+          opened: false,
+          timesOpened: 0,
+          daysSinceOpened: null,
         },
       ]);
     });

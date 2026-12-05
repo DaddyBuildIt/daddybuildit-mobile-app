@@ -1,6 +1,6 @@
 import "server-only";
 import { randomToken, sha256Hex, type Db } from "@benchbook/db";
-import { formatCents, type QuoteInput } from "@benchbook/engine";
+import { formatCents, type LostReason, type QuoteInput } from "@benchbook/engine";
 import type { CustomerCopy, CustomerLine, QuoteStatus } from "@/lib/quotes";
 import type {
   ApprovalView,
@@ -420,10 +420,11 @@ export async function startNewVersion(
   const priced = priceInput({ ...v.engine_input, shopRateCents: rate });
   await insertVersion(tx, shopId, quoteId, quote.title, v.customer_lines, priced);
   const linksTurnedOff = await revokeLinks(tx, shopId, quoteId);
-  await tx.query("update app.quotes set status = 'draft' where id = $1 and org_id = $2", [
-    quoteId,
-    shopId,
-  ]);
+  // A declined quote that is changed is open again, so why it was lost no longer holds.
+  await tx.query(
+    "update app.quotes set status = 'draft', lost_reason = null where id = $1 and org_id = $2",
+    [quoteId, shopId],
+  );
   const n = await tx.query<{ version_no: number }>(
     "select max(version_no)::int as version_no from app.quote_versions where quote_id = $1 and org_id = $2",
     [quoteId, shopId],
@@ -457,13 +458,19 @@ export async function startNewVersion(
  *
  * A quote with a job is never declined or cancelled here (409 `has_job`): a
  * change the customer said no to is dropped from the job's page instead, and
- * the job itself is cancelled there.
+ * the job itself is cancelled there. So a lost reason is only ever on a quote
+ * with no job.
+ *
+ * `lostReason` is stored with "declined" (the route refuses it with any other
+ * outcome). Any other outcome clears it, so a declined quote later cancelled
+ * keeps no reason (the database allows one only on a declined quote).
  */
 export async function closeByHand(
   tx: Db,
   shopId: string,
   quoteId: string,
   outcome: ClosedOutcome,
+  lostReason: LostReason | null = null,
 ): Promise<{ from: QuoteStatus } | null> {
   const quote = await lockQuote(tx, shopId, quoteId);
   if (!quote) return null;
@@ -499,13 +506,17 @@ export async function closeByHand(
     }
   }
 
-  await tx.query("update app.quotes set status = $3 where id = $1 and org_id = $2", [
-    quoteId,
-    shopId,
-    outcome,
-  ]);
+  await tx.query(
+    "update app.quotes set status = $3, lost_reason = $4 where id = $1 and org_id = $2",
+    [quoteId, shopId, outcome, outcome === "declined" ? lostReason : null],
+  );
   if (outcome !== "approved") await revokeLinks(tx, shopId, quoteId);
-  await recordEvent(tx, shopId, "quote_closed_by_hand", { outcome, from: quote.status });
+  await recordEvent(tx, shopId, "quote_closed_by_hand", {
+    outcome,
+    from: quote.status,
+    // The reason is a short code from a fixed list, never the maker's words.
+    ...(outcome === "declined" && lostReason !== null ? { lost_reason: lostReason } : {}),
+  });
   // A change to a job that the customer said yes to in person: the job moves to it now.
   if (outcome === "approved") await moveJobToChange(tx, shopId, v.id, v.version_no, false);
   return { from: quote.status };

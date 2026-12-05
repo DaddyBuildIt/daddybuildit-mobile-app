@@ -1,5 +1,6 @@
 import "server-only";
 import type { Db } from "@benchbook/db";
+import { CUSTOMER_SOURCES, type CustomerSource } from "@benchbook/engine";
 import { z } from "zod";
 import { CUSTOMER_LIMITS, type CustomerView } from "@/lib/customers";
 
@@ -25,11 +26,23 @@ const Name = z
     error: `The name can be at most ${CUSTOMER_LIMITS.name} characters.`,
   });
 
+/**
+ * Where the customer came from: one code from the fixed list, or null to clear
+ * it. Left out, it stays as it is. Never free text.
+ */
+const Source = z
+  .enum(CUSTOMER_SOURCES, {
+    error:
+      "Pick where they came from: word of mouth, repeat, website, social, marketplace, show or market, or other.",
+  })
+  .nullish();
+
 export const NewCustomerBody = z.object({
   name: Name,
   email: optionalEmail,
   phone: optionalText("The phone number", CUSTOMER_LIMITS.phone),
   note: optionalText("The note", CUSTOMER_LIMITS.note),
+  source: Source,
 });
 
 export const CustomerPatchBody = z
@@ -38,13 +51,15 @@ export const CustomerPatchBody = z
     email: optionalEmail,
     phone: optionalText("The phone number", CUSTOMER_LIMITS.phone),
     note: optionalText("The note", CUSTOMER_LIMITS.note),
+    source: Source,
   })
   .refine(
     (b) =>
       b.name !== undefined ||
       b.email !== undefined ||
       b.phone !== undefined ||
-      b.note !== undefined,
+      b.note !== undefined ||
+      b.source !== undefined,
     { error: "Send something to change." },
   );
 
@@ -64,11 +79,12 @@ export interface CustomerRow {
   email: string | null;
   phone: string | null;
   note: string | null;
+  source: CustomerSource | null;
   created_at: Date;
   updated_at: Date;
 }
 
-export const CUSTOMER_COLUMNS = "id, name, email, phone, note, created_at, updated_at";
+export const CUSTOMER_COLUMNS = "id, name, email, phone, note, source, created_at, updated_at";
 
 export function toCustomer(row: CustomerRow): CustomerView {
   return {
@@ -77,6 +93,7 @@ export function toCustomer(row: CustomerRow): CustomerView {
     email: row.email,
     phone: row.phone,
     note: row.note,
+    source: row.source,
     createdAt: row.created_at.toISOString(),
     updatedAt: row.updated_at.toISOString(),
   };

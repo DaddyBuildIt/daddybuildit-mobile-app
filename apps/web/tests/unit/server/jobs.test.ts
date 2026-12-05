@@ -1298,6 +1298,46 @@ describe("receipts", () => {
       expect((await upload(a, jobId, PNG)).status).toBe(201);
     });
 
+    it("counts only this job's photos: another job's photos waiting to be attached never fill it", async () => {
+      await clearLoose();
+      const { jobId: busy } = await aJob(a, "Busy table");
+      const { jobId: quiet } = await aJob(a, "Quiet table");
+      // The busy job fills up with photos nobody has attached yet.
+      for (let i = 0; i < MAX_RECEIPT_PHOTOS_PER_JOB; i++) {
+        expect((await upload(a, busy, PNG)).status).toBe(201);
+      }
+      expect((await upload(a, busy, PNG)).status).toBe(409);
+      // The quiet job still takes its own photo, and each photo records its job.
+      const own = (await json(await upload(a, quiet, PNG))).fileId as string;
+      const rows = await db.query<{ job_id: string | null; n: number }>(
+        "select job_id, count(*)::int as n from app.files where kind = 'receipt' and job_id in ($1, $2) group by job_id",
+        [busy, quiet],
+      );
+      expect(Object.fromEntries(rows.rows.map((r) => [r.job_id, r.n]))).toEqual({
+        [busy]: MAX_RECEIPT_PHOTOS_PER_JOB,
+        [quiet]: 1,
+      });
+      expect(
+        (await db.query("select 1 from app.files where id = $1 and job_id = $2", [own, quiet]))
+          .rowCount,
+      ).toBe(1);
+    });
+
+    it("still counts a photo from before 0008 (no job) once it is attached to this job", async () => {
+      await clearLoose();
+      const { jobId } = await aJob(a, "Older photo table");
+      for (let i = 0; i < MAX_RECEIPT_PHOTOS_PER_JOB - 2; i++) {
+        expect((await upload(a, jobId, PNG)).status).toBe(201);
+      }
+      // One more, made to look like a photo added before photos recorded their job.
+      const old = (await json(await upload(a, jobId, PNG))).fileId as string;
+      await db.query("update app.files set job_id = null where id = $1", [old]);
+      // Attached to this job's expense it counts: 28 + 1, so one more fits and then the job is full.
+      expect((await expense(a, jobId, lumber({ receiptFileId: old }))).status).toBe(201);
+      expect((await upload(a, jobId, PNG)).status).toBe(201);
+      expect((await upload(a, jobId, PNG)).status).toBe(409);
+    });
+
     it("removes photos nobody attached once they are a day old, and only those", async () => {
       await clearLoose();
       const { jobId } = await aJob(a, "Clean-up table");
@@ -1477,8 +1517,8 @@ describe("opening a file", () => {
     store.files.delete(path);
     expect((await get(fileId)).status).toBe(404);
     store.files.set(path, kept);
-    // A file row that is an export.
-    await db.query("update app.files set kind = 'export' where id = $1", [fileId]);
+    // A file row that is an export. Only a receipt records a job (migration 0008), so the job goes.
+    await db.query("update app.files set kind = 'export', job_id = null where id = $1", [fileId]);
     expect((await get(fileId)).status).toBe(404);
     // A photo row whose type is not an image.
     await db.query(

@@ -1,22 +1,27 @@
 import "server-only";
 import type { Db } from "@benchbook/db";
-import type { ClosedJobFigures } from "@benchbook/engine";
+import type { ClosedJobFigures, OverReason } from "@benchbook/engine";
 import { readSnapshot } from "@/lib/closeout";
 
 /**
  * The shop's closed jobs, read from their frozen close-out snapshots, so the
  * figures always match what the close-out screen showed. The month a job was
  * closed in is worked out here in the shop's time zone and handed to the engine
- * as a key. Nothing here adds or divides money or time.
+ * as a key. Nothing here adds or divides money or time. Each job also carries
+ * why it ran over, when the maker said at close-out, for `computeOverReasons`.
  */
+export interface ClosedJobRowFigures extends ClosedJobFigures {
+  overReason: OverReason | null;
+}
+
 export async function readClosedJobs(
   tx: Db,
   shopId: string,
   timeZone: string,
   periodDays: number | null,
-): Promise<ClosedJobFigures[]> {
-  const r = await tx.query<{ snapshot: unknown; month: string }>(
-    `select c.snapshot, to_char(c.closed_at at time zone $2, 'YYYY-MM') as month
+): Promise<ClosedJobRowFigures[]> {
+  const r = await tx.query<{ snapshot: unknown; month: string; over_reason: OverReason | null }>(
+    `select c.snapshot, to_char(c.closed_at at time zone $2, 'YYYY-MM') as month, c.over_reason
        from app.closeouts c
        join app.jobs j on j.org_id = c.org_id and j.id = c.job_id
       where c.org_id = $1 and j.status = 'closed'
@@ -24,7 +29,7 @@ export async function readClosedJobs(
       order by c.closed_at, c.id`,
     [shopId, timeZone, periodDays],
   );
-  const out: ClosedJobFigures[] = [];
+  const out: ClosedJobRowFigures[] = [];
   for (const row of r.rows) {
     const s = readSnapshot(row.snapshot);
     // A close-out written in some other form cannot be read, so it is left out.
@@ -46,6 +51,7 @@ export async function readClosedJobs(
       kindId: s.kind?.id ?? null,
       kindName: s.kind?.name ?? null,
       month: row.month,
+      overReason: row.over_reason,
     });
   }
   return out;
