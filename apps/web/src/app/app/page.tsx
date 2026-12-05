@@ -4,8 +4,10 @@ import { BigNumber, ButtonLink, Card, Checklist, LinkList, PageHeader, StatusChi
 import { formatDay } from "@/lib/format-time";
 import { formatMinutes } from "@/lib/quotes";
 import { requireShop } from "@/server/context";
+import { thisWeek } from "@/server/numbers/today";
 import { listInProgress, listReadyQuotes } from "@/server/jobs/store";
 import { ReadyToStart } from "./jobs/ReadyToStart";
+import { ThisWeek } from "./ThisWeek";
 import { TodayTimer } from "./TodayTimer";
 
 export const metadata: Metadata = { title: "Today" };
@@ -22,7 +24,7 @@ interface Waiting {
 export default async function TodayPage() {
   // Each page checks for itself: a layout does not run again on every move between tabs.
   const { shop, user, run } = await requireShop();
-  const { rateCents, kinds, waiting, ready, working } = await run(async (tx) => {
+  const { rateCents, kinds, waiting, ready, working, week } = await run(async (tx) => {
     const rate = await tx.query<{ rate_cents: number }>(
       "select rate_cents from app.rate_settings where org_id = $1 and is_current limit 1",
       [shop.id],
@@ -55,6 +57,7 @@ export default async function TodayPage() {
       // Approved quotes with no job yet, and the jobs being worked on.
       ready: await listReadyQuotes(tx, shop.id),
       working: await listInProgress(tx, shop.id),
+      week: await thisWeek(tx, shop),
     };
   });
   const setUp = rateCents !== null && kinds > 0;
@@ -125,14 +128,7 @@ export default async function TodayPage() {
           <ButtonLink block href="/app/quotes">
             {hasQuotes ? "Your quotes" : "Make your first quote"}
           </ButtonLink>
-          <Card title="Your numbers">
-            <div className="stack">
-              <p>What an hour really pays, how your quotes end and what is booked.</p>
-              <ButtonLink variant="secondary" block href="/app/more/numbers">
-                See your numbers
-              </ButtonLink>
-            </div>
-          </Card>
+          <ThisWeek week={week} />
         </>
       ) : (
         <Card title="Get set up">

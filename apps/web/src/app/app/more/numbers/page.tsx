@@ -30,7 +30,7 @@ export default async function NumbersPage({
       <PeriodSwitch period={period} />
       <HourPaidSection data={n.closedJobs} shopRateCents={n.shopRateCents} period={period} />
       <StagesSection data={n.closedJobs} />
-      <QuotesSection data={n.quotes} period={period} />
+      <QuotesSection data={n.quotes} period={period} followUps={n.followUps} />
       <BookedSection data={n.workBooked} weeks={n.weeks.pace} />
       <RateCheckSection data={n.shopRateCheck} />
     </>

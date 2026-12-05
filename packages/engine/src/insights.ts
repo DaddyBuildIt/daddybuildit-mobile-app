@@ -189,7 +189,7 @@ function group(jobs: Job[]): ClosedGroup {
   };
 }
 
-function versus(hourPaid: number | null, rate: number | null): VersusRate | null {
+export function versus(hourPaid: number | null, rate: number | null): VersusRate | null {
   if (hourPaid === null || rate === null) return null;
   return hourPaid > rate ? "above" : hourPaid < rate ? "below" : "same";
 }

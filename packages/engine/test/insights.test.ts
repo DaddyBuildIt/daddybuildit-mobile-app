@@ -268,6 +268,8 @@ describe("work booked", () => {
       paceHoursPerWeek: 3,
       weeksBooked: 3.9,
       moneyToComeCents: 90_000,
+      finishedJobs: 0,
+      finishedMoneyToComeCents: 0,
     });
   });
   test("no pace means no weeks", () => {
@@ -294,7 +296,26 @@ describe("work booked", () => {
       paceHoursPerWeek: 0,
       weeksBooked: null,
       moneyToComeCents: 0,
+      finishedJobs: 0,
+      finishedMoneyToComeCents: 0,
     });
+  });
+  // Finished jobs: 61,520 less a deposit of 30,760 is 30,760; 20,000 with no deposit is 20,000;
+  // a deposit above the price (1,000 of 500) takes nothing away. 30,760 + 20,000 + 0 = 50,760.
+  test("jobs done but not closed out are their own line and add no booked time", () => {
+    const r = computeWorkBooked({
+      ...input,
+      finishedJobs: [
+        { quotedMinutes: 210, loggedMinutes: 0, priceCents: 61_520, depositReceivedCents: 30_760 },
+        { quotedMinutes: 60, loggedMinutes: 10, priceCents: 20_000, depositReceivedCents: 0 },
+        { quotedMinutes: 0, loggedMinutes: 0, priceCents: 500, depositReceivedCents: 1_000 },
+      ],
+    });
+    expect(r.finishedJobs).toBe(3);
+    expect(r.finishedMoneyToComeCents).toBe(50_760);
+    // The open-job figures do not change.
+    expect(r.moneyToComeCents).toBe(90_000);
+    expect(r.bookedMinutes).toBe(700);
   });
 });
 
