@@ -8,13 +8,23 @@
 // a day of logged time falls in. There is no price, rate or margin arithmetic.
 import {
   computeClosedJobInsights,
+  computeLostReasons,
+  computeOverReasons,
   computeQuoteOutcomes,
   computeShopRateCheck,
+  computeWinsBySource,
   computeWorkBooked,
   isEngineError,
   type BookedJob,
   type ClosedJobFigures,
   type ClosedJobsResult,
+  type CustomerSource,
+  type LostReason,
+  type LostReasonsResult,
+  type OverJobFigures,
+  type OverReasonsResult,
+  type QuoteState,
+  type SourceWinsResult,
   type QuoteFigures,
   type QuoteOutcomesResult,
   type ShopRateCheckResult,
@@ -44,6 +54,9 @@ export interface NumbersData {
   closedJobs: ClosedJobsResult | null;
   quotes: QuoteOutcomesResult | null;
   workBooked: WorkBookedResult | null;
+  lostReasons: LostReasonsResult | null;
+  overReasons: OverReasonsResult | null;
+  winsBySource: SourceWinsResult | null;
   rateCheck: RateCheckView | null;
 }
 
@@ -114,24 +127,73 @@ function timeMs(iso: string | null): number | null {
 }
 
 /**
- * Locked quotes are the ones the customer has seen: waiting until approved.
- * The phone version has no way to mark a quote lost, so none is ever lost here.
+ * What the engine is told a locked quote's status is. The app's rule: a quote
+ * that has a job is won, at the job's price, whatever its own marks say. Next
+ * comes an approval; only then does "the customer said no" count.
  */
-function quoteFigures(quotes: Quote[]): QuoteFigures[] {
-  const out: QuoteFigures[] = [];
+export function quoteState(q: Quote): QuoteState {
+  if (q.jobId || q.approvedAt) return "approved";
+  return q.lostAt ? "declined" : "sent";
+}
+
+/**
+ * Locked quotes are the ones the customer has seen: waiting, approved or lost.
+ * A reason is passed only for a quote that is lost, so a quote with a job (or
+ * an approval) never carries one into the numbers.
+ */
+function lockedQuotes(quotes: Quote[]): { q: Quote; v: QuoteVersion; status: QuoteState }[] {
+  const out: { q: Quote; v: QuoteVersion; status: QuoteState }[] = [];
   for (const q of quotes) {
     if (q.draft || q.versions.length === 0) continue;
-    const v = decidedVersion(q)!;
-    out.push({
-      status: q.approvedAt ? "approved" : "sent",
-      kindId: q.kind.trim() || null,
-      kindName: q.kind.trim() || null,
-      priceCents: v.result.priceCents,
-      firstSentAtMs: timeMs(q.versions[0]!.lockedAt),
-      approvedAtMs: timeMs(q.approvedAt),
-    });
+    out.push({ q, v: decidedVersion(q)!, status: quoteState(q) });
   }
   return out;
+}
+
+function quoteFigures(quotes: Quote[]): QuoteFigures[] {
+  return lockedQuotes(quotes).map(({ q, v, status }) => ({
+    status,
+    kindId: q.kind.trim() || null,
+    kindName: q.kind.trim() || null,
+    priceCents: v.result.priceCents,
+    firstSentAtMs: timeMs(q.versions[0]!.lockedAt),
+    approvedAtMs: timeMs(q.approvedAt),
+  }));
+}
+
+function lostFigures(quotes: Quote[]) {
+  return lockedQuotes(quotes).map(({ q, v, status }) => ({
+    status,
+    priceCents: v.result.priceCents,
+    lostReason: (status === "declined" ? (q.lostReason ?? null) : null) as LostReason | null,
+  }));
+}
+
+function sourceFigures(quotes: Quote[]) {
+  return lockedQuotes(quotes).map(({ q, v, status }) => ({
+    status,
+    priceCents: v.result.priceCents,
+    customerSource: (q.customerSource ?? null) as CustomerSource | null,
+  }));
+}
+
+/** A job's minutes the way the engine compares them, with the reason it ran over if one was given. */
+export function overFigures(job: Job): OverJobFigures {
+  return {
+    quotedMinutesByStage: quotedMinutes(job),
+    actualMinutesByStage: minutesByStage(secondsByStage(job)),
+    overReason: job.closeout?.overReason ?? null,
+  };
+}
+
+/** True when the job's logged minutes, over every stage, are more than its quoted minutes. The engine decides. */
+export function jobRanOver(job: Job): boolean {
+  const r = attempt(() => computeOverReasons({ jobs: [overFigures(job)] }));
+  return !!r && r.ranOver > 0;
+}
+
+function overJobs(jobs: Job[]): OverJobFigures[] {
+  return jobs.filter((j) => j.status === "closed" && j.closeout).map(overFigures);
 }
 
 function quotedMinutesOf(v: QuoteVersion): number {
@@ -188,11 +250,23 @@ export function computeNumbers(state: AppState, now: Date): NumbersData {
       recentWeeklyMinutes: weekly.slice(0, PACE_WEEKS),
     }),
   );
+  const lostReasons = attempt(() => computeLostReasons({ quotes: lostFigures(quotes) }));
+  const overReasons = attempt(() => computeOverReasons({ jobs: overJobs(jobs) }));
+  const winsBySource = attempt(() => computeWinsBySource({ quotes: sourceFigures(quotes) }));
   let rateCheck: RateCheckView | null = { state: "no_rate" };
   if (rate) {
     rateCheck = attempt(() =>
       computeShopRateCheck({ shopRate: rateInputOf(state.shop.rate), weeklyMinutes: weekly }),
     );
   }
-  return { shopRateCents, closedJobs, quotes: outcomes, workBooked, rateCheck };
+  return {
+    shopRateCents,
+    closedJobs,
+    quotes: outcomes,
+    workBooked,
+    lostReasons,
+    overReasons,
+    winsBySource,
+    rateCheck,
+  };
 }

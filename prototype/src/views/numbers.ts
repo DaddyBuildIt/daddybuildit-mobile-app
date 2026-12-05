@@ -8,6 +8,7 @@ import { h } from "../ui/dom";
 import { card, linkBtn, notice, pageHeader, stack } from "../ui/kit";
 import type { Ctx, View } from "../ui/ctx";
 import { minutesText } from "./common";
+import { LOST_LABELS, OVER_LABELS, SOURCE_LABELS } from "../labels";
 
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -308,6 +309,9 @@ export function numbersView(ctx: Ctx): View {
       : unavailable("num-hour", "What an hour really paid"),
     data.closedJobs ? stages(data.closedJobs) : unavailable("num-stages", "Where the hours go"),
     quotesSection(data),
+    lostSection(data),
+    overSection(data),
+    sourceSection(data),
     bookedSection(data),
     rateSection(data),
     quiet("Nothing on this page changes your quotes, your jobs or your shop rate."),
@@ -320,11 +324,11 @@ function quotesSection(data: ReturnType<typeof computeNumbers>): HTMLElement {
   const title = "How quotes end";
   const q = data.quotes;
   if (!q) return unavailable(id, title);
-  if (q.won + q.waiting === 0) {
+  if (q.won + q.waiting + q.lost === 0) {
     return emptySection(
       id,
       title,
-      "Lock your first quote and this fills in. It shows how many quotes your customers say yes to, how long they take and how much is waiting on an answer.",
+      "Lock your first quote and this fills in. It shows how many quotes your customers say yes or no to, how long they take and how much is waiting on an answer.",
       "quotes",
       "Go to your quotes",
     );
@@ -335,10 +339,16 @@ function quotesSection(data: ReturnType<typeof computeNumbers>): HTMLElement {
         q.waiting > 0
           ? ` ${formatCents(q.waitingValueCents)} is waiting on an answer. A friendly nudge can help.`
           : ""
-      }`,
+      }${q.lost > 0 ? ` ${countText(q.lost, "quote was", "quotes were")} lost.` : ""}`,
     ),
     figures("How your quotes ended", [
       figure("Won", String(q.won), "Customer said yes."),
+      figure("Lost", String(q.lost), "Customer said no."),
+      figure(
+        "Win rate",
+        q.winRatePercent === null ? "-" : `${q.winRatePercent}%`,
+        q.winRatePercent === null ? "Needs one won or lost quote." : "Won out of won and lost.",
+      ),
       figure("Waiting", String(q.waiting), "Locked, no answer yet."),
       figure(
         "Value waiting",
@@ -353,10 +363,107 @@ function quotesSection(data: ReturnType<typeof computeNumbers>): HTMLElement {
           : "The middle time from locked to yes.",
       ),
     ]),
-    quiet(
-      "This phone version has no way to mark a quote lost, so it shows no lost count and no win rate. The full app shows both.",
-    ),
     linkBtn("Open your quotes", "quotes", { variant: "secondary", block: true }),
+  ]);
+}
+
+function lostSection(data: ReturnType<typeof computeNumbers>): HTMLElement {
+  const id = "num-lost";
+  const title = "Why quotes were lost";
+  const r = data.lostReasons;
+  if (!r) return unavailable(id, title);
+  if (r.lost === 0) {
+    return section(id, title, [
+      sentence(
+        "No quote has been lost yet. When a customer says no, you can note why, and the reasons show up here.",
+      ),
+    ]);
+  }
+  const line = (name: string, quotes: number, cents: number) =>
+    barItem(name, `${countText(quotes, "quote", "quotes")} · ${formatCents(cents)}`);
+  const items = r.byReason
+    .filter((x) => x.quotes > 0)
+    .map((x) => line(LOST_LABELS[x.reason], x.quotes, x.valueCents));
+  if (r.noReason.quotes > 0)
+    items.push(line("No reason given", r.noReason.quotes, r.noReason.valueCents));
+  return section(id, title, [
+    sentence(
+      `${countText(r.lost, "quote was", "quotes were")} lost, worth ${formatCents(r.lostValueCents)} in all.`,
+    ),
+    barList("Why quotes were lost", items),
+  ]);
+}
+
+function overSection(data: ReturnType<typeof computeNumbers>): HTMLElement {
+  const id = "num-over";
+  const title = "Why jobs ran over";
+  const r = data.overReasons;
+  if (!r) return unavailable(id, title);
+  if (r.jobs === 0) {
+    return emptySection(
+      id,
+      title,
+      "Finish your first job and this fills in. When a job runs over, you can note why.",
+      "jobs",
+      "Go to your jobs",
+    );
+  }
+  if (r.ranOver === 0) {
+    return section(id, title, [
+      sentence("No finished job has run over its quoted time. Nice work."),
+    ]);
+  }
+  const line = (name: string, jobs: number, minutes: number) =>
+    barItem(name, `${countText(jobs, "job", "jobs")} · ${minutesText(minutes)} over`);
+  const items = r.byReason
+    .filter((x) => x.jobs > 0)
+    .map((x) => line(OVER_LABELS[x.reason], x.jobs, x.minutesOver));
+  if (r.noReason.jobs > 0)
+    items.push(line("No reason given", r.noReason.jobs, r.noReason.minutesOver));
+  return section(id, title, [
+    sentence(
+      `${countText(r.ranOver, "job ran", "jobs ran")} over its quoted time, by ${minutesText(r.minutesOver)} in all.`,
+    ),
+    barList("Why jobs ran over", items),
+  ]);
+}
+
+function sourceSection(data: ReturnType<typeof computeNumbers>): HTMLElement {
+  const id = "num-source";
+  const title = "Where your work comes from";
+  const r = data.winsBySource;
+  if (!r) return unavailable(id, title);
+  const rows = [
+    ...r.bySource.map((x) => ({ name: SOURCE_LABELS[x.source], o: x })),
+    { name: "Not said", o: r.noSource },
+  ].filter((x) => x.o.won + x.o.lost > 0);
+  if (rows.length === 0) {
+    return section(id, title, [
+      sentence(
+        "Nothing to show yet. Once quotes are won or lost, and you say where each customer came from, you will see which places bring in the most work.",
+      ),
+    ]);
+  }
+  return section(id, title, [
+    sentence("Quotes won and lost, by where the customer came from."),
+    barList(
+      "Where your work comes from",
+      rows.map(({ name, o }) =>
+        barItem(
+          name,
+          o.winRatePercent === null ? "no win rate yet" : `${o.winRatePercent}% won`,
+          h(
+            "span",
+            { class: "bb-num-barline" },
+            h(
+              "span",
+              { class: "bb-num-barlabel" },
+              `${o.won} won, ${o.lost} lost · ${formatCents(o.wonValueCents)} won`,
+            ),
+          ),
+        ),
+      ),
+    ),
   ]);
 }
 

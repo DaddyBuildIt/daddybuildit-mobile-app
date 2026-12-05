@@ -170,7 +170,7 @@ describe("the made-up shop", () => {
       new Date(Date.UTC(2026, 11, 5, 12, 0, n++)).toISOString(),
     );
     expect(state.shop.mode).toBe("sample");
-    expect(Object.values(state.quotes).filter((q) => !q.approvedAt)).toHaveLength(2);
+    expect(Object.values(state.quotes).filter((q) => !q.approvedAt && !q.lostAt)).toHaveLength(2);
     const open = Object.values(state.jobs).filter((j) => j.status === "open");
     expect(open).toHaveLength(1);
     expect(open[0]!.entries.length).toBeGreaterThan(0);

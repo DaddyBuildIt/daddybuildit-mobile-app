@@ -63,8 +63,9 @@ web address, Stripe) needs his yes, because each costs money or an account.
   - [ ] 13c. A few new facts collected with one tap (migration 0008): when a
         customer opened a quote, why a quote was lost, why a job ran over,
         where a customer came from. Done: the database, the API and the
-        numbers that come from them. Still to build: the screens that ask
-        for and show them, in the app and in the phone version
+        numbers that come from them, and the phone version (it asks for
+        and shows them, except "opened", which needs a server). Still to
+        build: the screens that ask for and show them in the app
 - [ ] 14. Plans and paying for the app. Proposed, not decided: free until a
       shop has closed 3 jobs, then one monthly plan. Waits for the owner's
       price and his yes to Stripe
@@ -181,7 +182,9 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - The maker opening their own quote link counts as the customer opening it.
 - A receipt photo from before migration 0008 has no job on it, so it counts
   toward a job's photo limit only once it is attached to an expense.
-- The phone version has no way to mark a quote lost, so its numbers screen
-  shows no lost count and no win rate.
+- Done 2026-12-05: the phone version can mark a quote lost, so its numbers
+  screen shows the lost count and the win rate.
+- The phone version has no customer list, only the customer written on each
+  quote, so "where did they come from" is kept on the quote there.
 - `server/jobs/store.ts` and `server/jobs/change-orders.ts` import each
   other. It works; untangle it when either next changes.

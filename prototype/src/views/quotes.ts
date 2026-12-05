@@ -6,6 +6,7 @@ import {
   bigNumber,
   btn,
   card,
+  choiceRow,
   empty,
   linkBtn,
   notice,
@@ -23,6 +24,8 @@ import type { Ctx, View } from "../ui/ctx";
 import type { Quote, QuoteDraft } from "../types";
 import { formatWhen, plainMultiplier } from "../util";
 import { quotePrice, quoteStatus } from "./common";
+import { LOST_LABELS, LOST_OPTIONS, SOURCE_OPTIONS } from "../labels";
+import type { CustomerSource, LostReason } from "@benchbook/engine";
 
 export function quotesView(ctx: Ctx): View {
   const quotes = Object.values(ctx.store.state.quotes).sort((a, b) =>
@@ -549,7 +552,13 @@ function draftView(ctx: Ctx, q: Quote): View {
     ),
     readout,
     problem,
-    card([h("h2", {}, "The job"), nameField.root, kindField.root, descField.root]),
+    card([
+      h("h2", {}, "The job"),
+      nameField.root,
+      kindField.root,
+      descField.root,
+      sourceRow(ctx, q),
+    ]),
     card([
       h("h2", {}, "Materials"),
       materials,
@@ -654,6 +663,90 @@ function alias(field: string | undefined): string {
 
 // ---------------------------------------------------------------------------
 
+/** "Where did they come from?" One optional tap, with a way to clear it. */
+function sourceRow(ctx: Ctx, q: Quote): HTMLElement {
+  return choiceRow<CustomerSource>(
+    "q-source",
+    "Where did they come from?",
+    SOURCE_OPTIONS,
+    q.customerSource ?? null,
+    (v) => ctx.store.setCustomerSource(q.id, v),
+    "Optional. Only you see this.",
+  );
+}
+
+/** What the customer's "no" looks like once it is saved. */
+function lostCard(ctx: Ctx, q: Quote): HTMLElement {
+  return card([
+    h("h2", {}, "The customer said no"),
+    rows(
+      [
+        ["Said no", formatWhen(q.lostAt!)],
+        ["Why", q.lostReason ? LOST_LABELS[q.lostReason] : "No reason given"],
+      ],
+      "q-lost-rows",
+    ),
+    btn("Back to waiting", {
+      variant: "secondary",
+      block: true,
+      id: "q-reopen",
+      onClick: () => {
+        ctx.store.reopenLost(q.id);
+        ctx.refresh("q-lost-start");
+      },
+    }),
+  ]);
+}
+
+/** The button and the small panel behind it. Nothing is chosen until the maker taps. */
+function lostStart(ctx: Ctx, q: Quote): HTMLElement[] {
+  let reason: LostReason | null = null;
+  const panel = card(
+    [
+      choiceRow<LostReason>(
+        "q-lost-reason",
+        "Why did they say no?",
+        LOST_OPTIONS,
+        null,
+        (v) => {
+          reason = v;
+        },
+        "Optional. You can skip this.",
+      ),
+      btn("Mark as lost", {
+        block: true,
+        id: "q-lost-save",
+        onClick: () => {
+          if (ctx.store.markLost(q.id, reason)) ctx.refresh("q-status");
+        },
+      }),
+      btn("Cancel", {
+        variant: "quiet",
+        id: "q-lost-cancel",
+        onClick: () => {
+          panel.hidden = true;
+          start.focus();
+        },
+      }),
+    ],
+    false,
+  );
+  panel.id = "q-lost-panel";
+  panel.hidden = true;
+  const start = btn("The customer said no", {
+    variant: "secondary",
+    block: true,
+    id: "q-lost-start",
+    onClick: () => {
+      panel.hidden = false;
+      start.setAttribute("aria-expanded", "true");
+      panel.scrollIntoView?.({ block: "nearest" });
+    },
+  });
+  start.setAttribute("aria-expanded", "false");
+  return [start, panel];
+}
+
 function lockedView(ctx: Ctx, q: Quote): View {
   const store = ctx.store;
   const v = q.versions[q.versions.length - 1]!;
@@ -691,6 +784,7 @@ function lockedView(ctx: Ctx, q: Quote): View {
   } else {
     actions.unshift(linkBtn("Open the job", `job-${q.jobId}`, { block: true, id: "q-open-job" }));
   }
+  if (!q.approvedAt && !q.jobId && !q.lostAt) actions.push(...lostStart(ctx, q));
   if (!q.jobId) {
     actions.push(
       btn(`Edit (starts version ${v.n + 1})`, {
@@ -734,6 +828,8 @@ function lockedView(ctx: Ctx, q: Quote): View {
       true,
     ),
     stack(actions),
+    q.lostAt ? lostCard(ctx, q) : null,
+    card([sourceRow(ctx, q)]),
     card([
       h("h2", {}, "This version"),
       rows(items, "q-version-rows"),

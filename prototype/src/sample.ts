@@ -1,4 +1,5 @@
 // An invented shop for looking around. No real people, no real customers.
+import type { CustomerSource, LostReason, OverReason } from "@benchbook/engine";
 import { computeJobCloseout, lockVersion, tryRate } from "./calc";
 import { DEFAULT_KINDS, DEFAULT_STAGES, emptyState } from "./store-defaults";
 import type { AppState, Job, Quote, QuoteDraft } from "./types";
@@ -217,6 +218,44 @@ export async function buildSample(stamp: () => string): Promise<AppState> {
     updatedAt: now,
   };
 
+  // Two quotes the customer said no to: one with a reason, one without.
+  const lostSpecs: [string, string, string, LostReason | null, CustomerSource | null][] = [
+    ["qsamplebench", "Cedar garden bench", "Cedar", "price", "social"],
+    ["qsamplestool", "Pine step stool", "Pine", null, null],
+  ];
+  for (const [id, name, wood, why, source] of lostSpecs) {
+    const lq: Quote = {
+      id,
+      jobName: name,
+      kind: "Small piece",
+      description: "",
+      draft: null,
+      versions: [],
+      approvedAt: null,
+      approvedVersion: null,
+      jobId: null,
+      lostAt: now,
+      lostReason: why,
+      ...(source ? { customerSource: source } : {}),
+      createdAt: now,
+      updatedAt: now,
+    };
+    const dl = draft(
+      [[wood, "8", "board_foot", "6.50", "15"]],
+      [
+        ["Milling", "1", "0"],
+        ["Joinery", "2", "0"],
+        ["Finish", "1", "0"],
+      ],
+      [],
+      { margin: "30", rounding: "dollar", deposit: "50" },
+    );
+    lq.versions.push(await lockVersion(lq, dl, rate.rateCents, now));
+    state.quotes[lq.id] = lq;
+  }
+  q2.customerSource = "repeat";
+  q3.customerSource = "word_of_mouth";
+
   state.quotes[q1.id] = q1;
   state.quotes[q2.id] = q2;
   state.quotes[q3.id] = q3;
@@ -242,6 +281,12 @@ export async function buildSample(stamp: () => string): Promise<AppState> {
     "Ash dining table",
     "Oak dining table",
     "Cherry dining table",
+  ];
+  const overReasons: (OverReason | null)[] = [
+    "underestimated",
+    "underestimated",
+    "customer_changes",
+    null,
   ];
   names.forEach((name, i) => {
     const job: Job = {
@@ -291,6 +336,7 @@ export async function buildSample(stamp: () => string): Promise<AppState> {
         priceCents: 478000,
         feePercent: 3,
         closedAt: now,
+        ...(overReasons[i] ? { overReason: overReasons[i] } : {}),
         rate: {
           overheadPerHourCents: rate.overheadPerHourCents,
           payPerHourCents: rate.payPerHourCents,

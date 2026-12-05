@@ -6,6 +6,7 @@ export const SCREENS = [
   "quotes",
   "quote-qsampleshelf", // a draft quote
   "quote-qsampleside", // a locked quote
+  "quote-qsamplebench", // a quote the customer said no to
   "customer-qsampleside",
   "jobs",
   "job-jsamplecoffee", // a job in progress
