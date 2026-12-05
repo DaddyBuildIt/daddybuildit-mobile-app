@@ -9,6 +9,7 @@ import {
   requireArray,
   requireId,
   requireObject,
+  requirePlainObject,
   requireStage,
   roundDiv,
   scaledToNumber,
@@ -190,13 +191,13 @@ export function suggestMultipliers(
     }
     const medianRounded = roundDiv(median.n * 1000n, median.d);
     let mult = medianRounded;
-    let clamped = false;
+    let clamped: "lowest" | "highest" | null = null;
     if (median.n * 1000n < minM * median.d) {
       mult = minM;
-      clamped = true;
+      clamped = "lowest";
     } else if (median.n * 1000n > maxM * median.d) {
       mult = maxM;
-      clamped = true;
+      clamped = "highest";
     }
     const ratioTexts = sorted.map((r) => formatRatio(r.n, r.d, 3));
     const middle =
@@ -206,7 +207,7 @@ export function suggestMultipliers(
         `${stage} multiplier`,
         `actual / quoted minutes on ${ratios.length} jobs (${jobIds.join(", ")}), smallest to largest: ${ratioTexts.join(", ")}; ${middle}` +
           (clamped
-            ? ` is ${formatScaled(medianRounded, 3)}, held to the ${mult === minM ? "lowest" : "highest"} allowed, ${formatScaled(mult, 3)}`
+            ? ` is ${formatScaled(medianRounded, 3)}, held to the ${clamped} allowed, ${formatScaled(mult, 3)}`
             : ""),
         `x ${formatScaled(mult, 3)}`,
       ),
@@ -215,7 +216,7 @@ export function suggestMultipliers(
       stage,
       multiplier: scaledToNumber(mult, 3, "multiplier"),
       medianRatio: scaledToNumber(medianRounded, 3, "multiplier"),
-      clamped,
+      clamped: clamped !== null,
       jobIds,
       ratios: ratios.map((r) => scaledToNumber(roundDiv(r.n * 1000n, r.d), 3, "ratio")),
     });
@@ -244,7 +245,7 @@ export function applyMultipliers<L extends LabourLine>(
   const lines = requireArray(labourLines, "labourLines");
   const mults = new Map<string, bigint>();
   if (Array.isArray(multipliers)) {
-    multipliers.forEach((raw, i) => {
+    requireArray(multipliers, "multipliers").forEach((raw, i) => {
       const f = `multipliers[${i}]`;
       const m = requireObject(raw, f);
       const stage = requireStage(m.stage, `${f}.stage`);
@@ -258,7 +259,7 @@ export function applyMultipliers<L extends LabourLine>(
       mults.set(stage, readDecimal(m.multiplier, `${f}.multiplier`, P, MAX_MULTIPLIER));
     });
   } else {
-    const m = requireObject(multipliers, "multipliers");
+    const m = requirePlainObject(multipliers, "multipliers");
     for (const stage of Object.keys(m)) {
       requireStage(stage, "multipliers");
       mults.set(stage, readDecimal(m[stage], `multipliers.${stage}`, P, MAX_MULTIPLIER));

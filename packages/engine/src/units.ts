@@ -41,6 +41,8 @@ export const UNITS: readonly UnitInfo[] = Object.freeze([
   { key: "hour", label: "hour", pluralLabel: "hours", shortLabel: "hr", measures: "time" },
   { key: "minute", label: "minute", pluralLabel: "minutes", shortLabel: "min", measures: "time" },
 ] as const satisfies readonly UnitInfo[]);
+// Freeze each entry too, so no caller can change a label the working is written with.
+for (const u of UNITS) Object.freeze(u);
 
 export const UNIT_KEYS: readonly Unit[] = Object.freeze(UNITS.map((u) => u.key));
 

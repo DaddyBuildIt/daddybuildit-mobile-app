@@ -83,7 +83,10 @@ export function computeJobCheck(input: JobCheckInput): JobCheckResult {
   if (o.shopRate !== undefined && o.shopRate !== null) {
     const r = requireObject(o.shopRate, "shopRate");
     rateOvh = readCents(r.overheadPerHourCents, "shopRate.overheadPerHourCents");
-    ratePay = readCents(r.payPerHourCents, "shopRate.payPerHourCents");
+    // A ShopRateResult's pay share is the rate minus the other shares, so with no pay wanted
+    // it can come out at -1 cent from rounding (README rounding rule 8). That is no pay.
+    ratePay =
+      r.payPerHourCents === -1 ? 0n : readCents(r.payPerHourCents, "shopRate.payPerHourCents");
   }
   const ovh = optionalCents(o.overheadPerHourCents, "overheadPerHourCents") ?? rateOvh ?? 0n;
   const wanted = optionalCents(o.wantedPayPerHourCents, "wantedPayPerHourCents") ?? ratePay;

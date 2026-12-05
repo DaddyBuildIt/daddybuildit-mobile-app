@@ -57,6 +57,11 @@ function hoursText(minutes: bigint): string {
   return formatRatio(minutes, 60_000n, 2) + " hours";
 }
 
+/** Time to divide by: hours when they are exact to 2 places, otherwise "(1,688 minutes / 60)". */
+function exactHoursText(minutes: bigint): string {
+  return minutes % 600n === 0n ? hoursText(minutes) : `(${formatScaled(minutes, 3)} minutes / 60)`;
+}
+
 function signedMinutes(m: bigint): string {
   return (m > 0n ? "+" : "") + formatScaled(m, 3) + " minutes";
 }
@@ -107,7 +112,7 @@ export function computeCloseout(input: CloseoutInput): CloseoutResult {
   working.push(
     step(
       "Total time",
-      `${hoursText(totalA)} actual - ${hoursText(totalQ)} quoted`,
+      `${formatScaled(totalA, 3)} actual - ${formatScaled(totalQ, 3)} quoted minutes`,
       `${signedMinutes(diff)}, ${hoursText(diff)}`,
     ),
   );
@@ -134,14 +139,14 @@ export function computeCloseout(input: CloseoutInput): CloseoutResult {
   working.push(
     step(
       "Profit per hour, actual",
-      `(${centsText(price)} price - ${centsText(aMat)} materials - ${centsText(aExt)} extras) / ${hoursText(totalA)}`,
+      `(${centsText(price)} price - ${centsText(aMat)} materials - ${centsText(aExt)} extras) / ${exactHoursText(totalA)}`,
       aPer === null ? "none, no time was logged" : `${centsText(aPer)} an hour`,
     ),
   );
   working.push(
     step(
       "Profit per hour, as quoted",
-      `(${centsText(price)} price - ${centsText(qMat)} materials - ${centsText(qExt)} extras) / ${hoursText(totalQ)}`,
+      `(${centsText(price)} price - ${centsText(qMat)} materials - ${centsText(qExt)} extras) / ${exactHoursText(totalQ)}`,
       qPer === null ? "none, no time was quoted" : `${centsText(qPer)} an hour`,
     ),
   );

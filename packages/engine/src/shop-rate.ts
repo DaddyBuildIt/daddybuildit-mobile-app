@@ -2,7 +2,6 @@ import { EngineError } from "./errors";
 import {
   centsText,
   checkUniqueIds,
-  formatRatio,
   formatScaled,
   percentText,
   PERCENT_PLACES,
@@ -103,7 +102,8 @@ export function computeShopRate(input: ShopRateInput): ShopRateResult {
   const helpHr = roundDiv(helpers * HOURS_SCALE, hoursScaled);
   const payHr = rate - ovhHr - helpHr;
 
-  const hoursText = formatRatio(hoursScaled, HOURS_SCALE, 2) + " hours";
+  // Exact (at most 10 places), so "rate = total / hours" in the working gives the rate shown.
+  const hoursText = formatScaled(hoursScaled, 10) + " hours";
   const working: Working = [];
   const itemised = lines.length
     ? lines.map((l) => `${centsText(l.monthly)} ${l.name}`.trim()).join(" + ")
