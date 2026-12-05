@@ -34,10 +34,29 @@ web address, Stripe) needs his yes, because each costs money or an account.
   - [x] 9a. Close out a job (quoted against actual, what each hour really
         paid) and the suggestions it gives for the next quote
   - [ ] 9b. Change orders: a change to a running job, priced as a new version
-        of the job's own quote
+        of the job's own quote. And suggestions that hold: a lesson is judged
+        against the maker's own estimate before any lesson was applied, so a
+        lesson in use is not offered for removal
 - [x] 10. Export, delete account, events, audit log
 - [ ] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop
 - [ ] 12. Final check by a senior reviewer, and the list of what waits for the owner
+- [ ] 13. What the numbers tell the maker. The owner said on 2026-12-05 that
+      the app must be "much more complete and excellent" in how data is
+      collected, processed and made valuable. Plain arithmetic over the shop's
+      own records, worked in `packages/engine`. No AI, nothing pooled across shops
+  - [ ] 13a. Shop numbers: what an hour really paid over time and by kind of
+        work, the stage that runs over, how quotes end (won, lost, waiting),
+        work booked ahead, and the shop rate checked against the hours really
+        logged. Read only, from data the app already holds
+  - [ ] 13b. The same facts where the work happens: "jobs like this" in the
+        quote builder, quotes to follow up, a customer's history, this week
+        on Today
+  - [ ] 13c. A few new facts collected with one tap (a new migration): when a
+        customer opened a quote, why a quote was lost, why a job ran over,
+        where a customer came from
+- [ ] 14. Plans and paying for the app. Proposed, not decided: free until a
+      shop has closed 3 jobs, then one monthly plan. Waits for the owner's
+      price and his yes to Stripe
 
 ## Notes
 
