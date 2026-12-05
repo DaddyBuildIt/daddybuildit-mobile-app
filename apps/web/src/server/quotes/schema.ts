@@ -115,6 +115,12 @@ export const DraftBody = z.object({
     error: "Pick how to round the price: none, up to the next $1, or up to the next $5.",
   }),
   depositPercent: count("The deposit", 100, 2, "percent"),
+  /** Labour lines (by id) that already had the lessons applied, with the multiplier used. */
+  lessonsApplied: z
+    .record(lineId, z.number({ error: "A multiplier must be a number." }).positive().max(1000), {
+      error: "Send the lessons applied as a list of line ids and numbers.",
+    })
+    .optional(),
   customerLines: z
     .array(CustomerLineBody, { error: "Send the lines as a list." })
     .max(QUOTE_LIMITS.customerLines, {

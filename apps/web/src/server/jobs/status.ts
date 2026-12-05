@@ -15,7 +15,7 @@ import { jobNotFound, lockJob } from "./store";
  *   `in_progress` (more work came up).
  * - `cancelled` ends a job: from `open`, `in_progress` or `done`. A cancelled
  *   job takes no more time or expenses, and it stays cancelled.
- * - `closed` is NOT set here. Close-out (the next slice) makes it, and a
+ * - `closed` is NOT set here. Close-out (src/server/jobs/closeout.ts) makes it, and a
  *   closed job takes no more changes at all.
  * - Asking for the state a job is already in changes nothing and is not an error.
  */

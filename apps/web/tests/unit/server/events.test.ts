@@ -51,6 +51,9 @@ describe("recordEvent", () => {
       "receipt_added",
       "deposit_marked",
       "job_status_changed",
+      "job_closed",
+      "suggestion_decided",
+      "multiplier_removed",
     ]);
   });
 

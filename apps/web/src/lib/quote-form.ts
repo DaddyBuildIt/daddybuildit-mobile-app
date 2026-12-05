@@ -57,6 +57,11 @@ export interface DraftForm {
   deposit: string;
   finalRounding: FinalRounding;
   lines: LineRow[];
+  /**
+   * Labour lines (by id) that already had "what your past jobs taught you" applied, with the
+   * multiplier used. Saved with the draft, so it holds after a reload too.
+   */
+  lessonsApplied: Record<string, number>;
 }
 
 export function newId(): string {
@@ -90,6 +95,7 @@ export function formFromDetail(d: QuoteDetail): DraftForm {
       quantity: l.quantity === null ? "" : String(l.quantity),
       unit: l.unit ?? "",
     })),
+    lessonsApplied: { ...(input.lessonsApplied ?? {}) },
   };
 }
 
@@ -253,6 +259,7 @@ export interface DraftPayload {
   finalRounding: FinalRounding;
   depositPercent: number;
   customerLines: CustomerLine[];
+  lessonsApplied: Record<string, number>;
 }
 
 export interface DraftReading {
@@ -380,6 +387,7 @@ export function readDraft(form: DraftForm, shopRateCents: number): DraftReading 
           finalRounding: form.finalRounding,
           depositPercent: deposit.value!,
           customerLines,
+          lessonsApplied: appliedOnQuote(form),
         }
       : undefined,
   };
@@ -406,45 +414,72 @@ export interface LessonChange {
   toMinutes: number;
 }
 
-/** The multipliers that apply to this quote: only stages the quote has. Others are ignored. */
+/** The lines that already had the lessons applied, kept only while the line is still on the quote. */
+export function appliedOnQuote(form: Pick<DraftForm, "labour" | "lessonsApplied">) {
+  const ids = new Set(form.labour.map((l) => l.id));
+  return Object.fromEntries(Object.entries(form.lessonsApplied).filter(([id]) => ids.has(id)));
+}
+
+/**
+ * The multipliers that can still be applied to this quote: only stages the quote has, only a
+ * multiplier that is not 1 (it would change nothing), and only a stage with a line that has not
+ * had the lessons applied yet. Pass `applied` (the draft's `lessonsApplied`) so lessons already
+ * used on a line are never offered for it again.
+ */
 export function lessonsFor(
   labour: readonly LabourRow[],
   multipliers: Record<string, number>,
+  applied: Record<string, number> = {},
 ): Record<string, number> {
-  const stages = new Set(labour.map((l) => l.stage));
+  const open = new Set(labour.filter((l) => !(l.id in applied)).map((l) => l.stage));
   const out: Record<string, number> = {};
   for (const [stage, value] of Object.entries(multipliers)) {
-    if (stages.has(stage) && typeof value === "number" && Number.isFinite(value) && value >= 0) {
-      out[stage] = value;
+    if (open.has(stage) && typeof value === "number" && Number.isFinite(value) && value >= 0) {
+      if (value !== 1) out[stage] = value;
     }
   }
   return out;
 }
 
-/** Applies them with the engine's `applyMultipliers` and says what changed. Never done by itself. */
+/**
+ * Applies them with the engine's `applyMultipliers` and says what changed. Never done by
+ * itself. A line that already had the lessons applied (it is in `applied`) is left exactly as
+ * it is, so pressing the button twice, or after reopening a saved draft, cannot multiply twice.
+ * `applied` comes back with the lines this call adjusted added (a line with no minutes yet is
+ * not marked, so it can still get the lesson once it has some).
+ */
 export function applyLessons(
   labour: readonly LabourRow[],
   multipliers: Record<string, number>,
-): { labour: LabourRow[]; changes: LessonChange[] } {
-  const usable = lessonsFor(labour, multipliers);
-  if (Object.keys(usable).length === 0) return { labour: [...labour], changes: [] };
-  let next: LabourRow[];
+  applied: Record<string, number> = {},
+): { labour: LabourRow[]; changes: LessonChange[]; applied: Record<string, number> } {
+  const usable = lessonsFor(labour, multipliers, applied);
+  const unchanged = { labour: [...labour], changes: [], applied: { ...applied } };
+  if (Object.keys(usable).length === 0) return unchanged;
+  const eligible = labour.filter((l) => !(l.id in applied));
+  let adjusted: LabourRow[];
   try {
-    next = applyMultipliers(
-      labour.map((l) => ({ ...l })),
+    adjusted = applyMultipliers(
+      eligible.map((l) => ({ ...l })),
       usable,
     );
   } catch {
-    return { labour: [...labour], changes: [] };
+    return unchanged;
   }
+  const byId = new Map(adjusted.map((l) => [l.id, l]));
   const changes: LessonChange[] = [];
-  next.forEach((line, i) => {
-    const before = labour[i]!;
+  const marked = { ...applied };
+  const next = labour.map((before) => {
+    const line = byId.get(before.id);
+    if (!line) return before;
+    const multiplier = usable[before.stage];
+    if (multiplier !== undefined && before.minutes > 0) marked[before.id] = multiplier;
     if (line.minutes !== before.minutes) {
       changes.push({ stage: line.stage, fromMinutes: before.minutes, toMinutes: line.minutes });
     }
+    return line;
   });
-  return { labour: next, changes };
+  return { labour: next, changes, applied: marked };
 }
 
 export const describeChange = (c: LessonChange) =>

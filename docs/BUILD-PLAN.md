@@ -31,7 +31,7 @@ web address, Stripe) needs his yes, because each costs money or an account.
         with receipt photos, the deposit marked by hand, and the job's state
   - [x] 8c. A timer page that opens with no signal (service worker)
 - [ ] 9. Close-out, suggestions and change orders
-  - [ ] 9a. Close out a job (quoted against actual, what each hour really
+  - [x] 9a. Close out a job (quoted against actual, what each hour really
         paid) and the suggestions it gives for the next quote
   - [ ] 9b. Change orders: a change to a running job, priced as a new version
         of the job's own quote
@@ -85,6 +85,15 @@ web address, Stripe) needs his yes, because each costs money or an account.
   under their own id after they sign out (removing them would lose unsent
   work), and the jobs kept for the timer page refresh only on load, when the
   signal returns or when the app comes to the front.
+- Suggestions can undo themselves. A suggestion is the middle value of
+  actual time over quoted time across the closed jobs of a kind of work. Once
+  a lesson is in use, later quotes already include it, so those jobs come out
+  near 1.0 and in time the app would offer to take the lesson away again. The
+  comparison has to be against the maker's own estimate before the lesson
+  (each quote records which lessons were applied). To fix with change orders,
+  in slice 9b, with a senior check because it steers prices.
+- A closed job that had no time logged stores 0 for what each hour paid,
+  because the column cannot be empty; the screens say "No time was logged".
 - Receipt photos: nothing limits how many photos a signed-in person can add
   (each up to 8 MB), and a photo added but never attached to an expense stays
   until someone removes it. Before going live: a cap for each shop and a

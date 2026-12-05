@@ -7,6 +7,7 @@ import {
   type QuoteResult,
 } from "@benchbook/engine";
 import { ApiError } from "@/server/api";
+import type { StoredQuoteInput } from "@/lib/quotes";
 import type { DraftBody } from "./schema";
 
 /** The engine's input for a draft: the maker's lines plus the shop's CURRENT rate, set here. */
@@ -14,9 +15,15 @@ export function buildInput(
   body: Pick<
     DraftBody,
     "materials" | "labour" | "extras" | "marginPercent" | "finalRounding" | "depositPercent"
-  >,
+  > &
+    Pick<Partial<DraftBody>, "lessonsApplied">,
   shopRateCents: number,
-): QuoteInput {
+): StoredQuoteInput {
+  // Only lines still on the quote keep their mark, so a removed line leaves nothing behind.
+  const ids = new Set(body.labour.map((l) => l.id));
+  const lessonsApplied = Object.fromEntries(
+    Object.entries(body.lessonsApplied ?? {}).filter(([id]) => ids.has(id)),
+  );
   return {
     shopRateCents,
     materials: body.materials.map((m) => ({
@@ -32,6 +39,7 @@ export function buildInput(
     marginPercent: body.marginPercent,
     finalRounding: body.finalRounding,
     depositPercent: body.depositPercent,
+    ...(Object.keys(lessonsApplied).length > 0 ? { lessonsApplied } : {}),
   };
 }
 

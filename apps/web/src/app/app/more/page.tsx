@@ -19,6 +19,9 @@ export default async function MorePage() {
           <ButtonLink variant="secondary" block href="/app/more/kinds">
             Kinds of job
           </ButtonLink>
+          <ButtonLink variant="secondary" block href="/app/more/lessons">
+            What your jobs taught you
+          </ButtonLink>
           <ButtonLink variant="secondary" block href="/app/more/customers">
             Customers
           </ButtonLink>

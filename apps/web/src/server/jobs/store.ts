@@ -14,6 +14,7 @@ import {
 } from "@/lib/jobs";
 import { ApiError } from "@/server/api";
 import { recordEvent } from "@/server/events";
+import { currentRatePair, readCloseout, workNumbers, type StoredResult } from "./progress";
 
 /**
  * Making a job from an approved quote, and reading jobs for the screens and
@@ -286,12 +287,13 @@ export async function getJobDetail(
     customer_name: string | null;
     price_cents: number;
     engine_input: unknown;
+    engine_result: StoredResult;
     kind_stages: unknown;
     payment_link: string | null;
   }>(
     `select j.id, j.quote_id, j.quote_version_id, j.status, j.deposit_cents, j.deposit_received_at,
             j.deposit_note, j.created_at, q.title, c.name as customer_name, v.price_cents,
-            v.engine_input, t.stages as kind_stages, o.payment_link
+            v.engine_input, v.engine_result, t.stages as kind_stages, o.payment_link
        from app.jobs j
        join app.quotes q on q.org_id = j.org_id and q.id = j.quote_id
        join app.quote_versions v on v.org_id = j.org_id and v.id = j.quote_version_id
@@ -378,6 +380,10 @@ export async function getJobDetail(
     loggedMinutes: logged[key] ?? 0,
   }));
 
+  const materials = expenses.filter((e) => e.kind === "material").map((e) => e.amountCents);
+  const extras = expenses.filter((e) => e.kind === "extra").map((e) => e.amountCents);
+  const live = job.status !== "closed" && job.status !== "cancelled";
+
   return {
     id: job.id,
     quoteId: job.quote_id,
@@ -396,11 +402,20 @@ export async function getJobDetail(
     totals: {
       quotedMinutes: stages.reduce((n, s) => n + s.quotedMinutes, 0),
       loggedMinutes: stages.reduce((n, s) => n + s.loggedMinutes, 0),
-      materialsCents: sumCents(
-        expenses.filter((e) => e.kind === "material").map((e) => e.amountCents),
-      ),
-      extrasCents: sumCents(expenses.filter((e) => e.kind === "extra").map((e) => e.amountCents)),
+      materialsCents: sumCents(materials),
+      extrasCents: sumCents(extras),
     },
+    progress: live
+      ? workNumbers({
+          priceCents: job.price_cents,
+          result: job.engine_result,
+          loggedMinutes: logged,
+          materialsSpent: materials,
+          extrasSpent: extras,
+          rate: await currentRatePair(tx, shopId),
+        })
+      : null,
+    closeout: job.status === "closed" ? await readCloseout(tx, shopId, jobId) : null,
   };
 }
 

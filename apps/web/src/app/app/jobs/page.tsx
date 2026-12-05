@@ -70,11 +70,8 @@ export default async function JobsPage() {
         </Card>
       ) : null}
       {jobs.closed.length > 0 ? (
-        <Card>
-          <details className="bb-folded">
-            <summary>Closed ({jobs.closed.length})</summary>
-            <LinkList label="Closed" items={items(jobs.closed)} />
-          </details>
+        <Card title="Closed">
+          <LinkList label="Closed" items={items(jobs.closed)} />
         </Card>
       ) : null}
       {jobs.cancelled.length > 0 ? (

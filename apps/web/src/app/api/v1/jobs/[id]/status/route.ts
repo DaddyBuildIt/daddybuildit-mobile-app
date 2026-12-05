@@ -14,7 +14,7 @@ export const dynamic = "force-dynamic";
  * - `in_progress`: a done job goes back to work.
  * - `cancelled`: from open, in progress or done. A cancelled job takes no more
  *   time or expenses and stays cancelled.
- * - `closed` is not set here (close-out, the next slice, makes it); it is a 400.
+ * - `closed` is not set here (only the close-out route makes it); it is a 400.
  * - A closed or cancelled job cannot change (409). The state it is already in
  *   changes nothing and is not an error.
  */

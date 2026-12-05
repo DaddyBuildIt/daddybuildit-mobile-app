@@ -4,6 +4,7 @@ import { PageHeader } from "@/ui";
 import { JOB_STATUS_LABEL } from "@/lib/jobs";
 import { requireShop } from "@/server/context";
 import { getJobDetail } from "@/server/jobs/store";
+import { kindLessons } from "@/server/suggestions";
 import { JobScreen } from "./JobScreen";
 
 export const metadata: Metadata = { title: "Job" };
@@ -18,6 +19,11 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
   const job = await run((tx) => getJobDetail(tx, shop.id, id));
   // Another shop's job is the same plain 404 as one that is not there.
   if (!job) notFound();
+  // A closed job also shows what its kind of work has taught so far.
+  const lessons =
+    job.status === "closed"
+      ? await run((tx) => kindLessons(tx, shop.id, job.closeout?.snapshot?.kind?.id ?? null))
+      : null;
   return (
     <>
       <PageHeader
@@ -26,7 +32,13 @@ export default async function JobPage({ params }: { params: Promise<{ id: string
         backHref="/app/jobs"
         backLabel="Jobs"
       />
-      <JobScreen initial={job} userId={user.id} shopId={shop.id} timeZone={shop.timeZone} />
+      <JobScreen
+        initial={job}
+        initialLessons={lessons}
+        userId={user.id}
+        shopId={shop.id}
+        timeZone={shop.timeZone}
+      />
     </>
   );
 }

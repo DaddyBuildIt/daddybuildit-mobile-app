@@ -225,11 +225,16 @@ export function QuoteBuilder({
   const edit = (patch: Partial<DraftForm>) => setForm((f) => ({ ...f, ...patch }));
   const kind = kinds.find((k) => k.id === form.jobTypeId);
 
-  const lessons = kind ? lessonsFor(form.labour, kind.stageMultipliers) : {};
-  const canApplyLessons = lessonsDone === null && Object.keys(lessons).length > 0;
+  const lessons = kind ? lessonsFor(form.labour, kind.stageMultipliers, form.lessonsApplied) : {};
+  const canApplyLessons = Object.keys(lessons).length > 0;
   function useLessons() {
-    const applied = applyLessons(form.labour, lessons);
-    edit({ labour: applied.labour });
+    if (!canApplyLessons) return;
+    const applied = applyLessons(form.labour, lessons, form.lessonsApplied);
+    // The update reads the newest form, so a second press that sneaks in finds the lessons used.
+    setForm((f) => {
+      const again = applyLessons(f.labour, lessons, f.lessonsApplied);
+      return { ...f, labour: again.labour, lessonsApplied: again.applied };
+    });
     setLessonsDone(applied.changes);
     setEpoch((n) => n + 1);
     setBadTime({});
@@ -419,6 +424,12 @@ export function QuoteBuilder({
                 Use what your past jobs taught you
               </Button>
             </div>
+          ) : null}
+          {!canApplyLessons && !lessonsDone && Object.keys(form.lessonsApplied).length > 0 ? (
+            <p className="bb-help">
+              What your past jobs taught you is already used on this quote. It is only used once, so
+              the time is not multiplied again.
+            </p>
           ) : null}
           {lessonsDone ? (
             <Notice tone="success">
