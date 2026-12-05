@@ -29,7 +29,11 @@ web address, Stripe) needs his yes, because each costs money or an account.
         approved quote, the timer and time by hand, fixing an entry, expenses
         with receipt photos, the deposit marked by hand, and the job's state
   - [ ] 8c. A timer page that opens with no signal (service worker)
-- [ ] 9. Close-out, change orders and suggestions
+- [ ] 9. Close-out, suggestions and change orders
+  - [ ] 9a. Close out a job (quoted against actual, what each hour really
+        paid) and the suggestions it gives for the next quote
+  - [ ] 9b. Change orders: a change to a running job, priced as a new version
+        of the job's own quote
 - [x] 10. Export, delete account, events, audit log
 - [ ] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop
 - [ ] 12. Final check by a senior reviewer, and the list of what waits for the owner
