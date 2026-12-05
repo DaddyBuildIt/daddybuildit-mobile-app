@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Card, PageHeader, Rows } from "@/ui";
+import { ButtonLink, Card, PageHeader, Rows } from "@/ui";
 import { requireShop } from "@/server/context";
 import { SignOutButton } from "./SignOutButton";
 
@@ -10,6 +10,19 @@ export default async function MorePage() {
   return (
     <>
       <PageHeader title="More" subtitle="Your shop and your settings." />
+      <Card title="Set up your shop">
+        <div className="stack">
+          <ButtonLink variant="secondary" block href="/app/more/shop-rate">
+            Shop rate
+          </ButtonLink>
+          <ButtonLink variant="secondary" block href="/app/more/kinds">
+            Kinds of job
+          </ButtonLink>
+          <ButtonLink variant="secondary" block href="/app/more/customers">
+            Customers
+          </ButtonLink>
+        </div>
+      </Card>
       <Card title="You">
         <Rows
           rows={[

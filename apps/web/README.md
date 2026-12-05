@@ -152,6 +152,31 @@ never log a database error's message (it can hold values).
 On a screen, show `error.fields[name]` next to its field (the `error` prop
 of the UI kit's inputs) and `error.message` in a `Notice` otherwise.
 
+## Recording an event
+
+Usage counts (what people do, never who they are) go in `app.events` through
+one helper, inside the same transaction as the change:
+
+```ts
+import { recordEvent } from "@/server/events";
+
+await run(async (tx) => {
+  // ...the insert or update...
+  await recordEvent(tx, shop.id, "job_type_created", { stage_count: body.stages.length });
+});
+```
+
+- Event names are a fixed list, `EVENT_NAMES` in `src/server/events.ts`. Add
+  yours there (lower case, words joined by `_`). Today:
+  `shop_rate_saved`, `job_type_created`, `job_type_archived`, `customer_created`.
+- Props are a few plain values: numbers, true or false, or short codes such as
+  `"1.0.1"` (letters, digits and `_ . : -` only, at most 64 characters, at most
+  16 props, keys like `stage_count`). **Never a name, an email, a note or any
+  text a person typed.** The database refuses what does not fit, and the helper
+  checks the same rules first so a mistake fails in a test.
+- Because it uses the caller's `tx`, a failed change writes no event, and a
+  repeat answered from an Idempotency-Key writes none either.
+
 ## Browser tests that need a signed-in person
 
 Import `test` and `expect` from `tests/e2e/support.ts`, not from

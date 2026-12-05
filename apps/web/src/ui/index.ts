@@ -2,6 +2,7 @@ export { BottomTabs, type BottomTabsProps, type TabItem } from "./BottomTabs";
 export {
   Button,
   ButtonLink,
+  ButtonRow,
   type ButtonLinkProps,
   type ButtonProps,
   type ButtonVariant,
@@ -33,13 +34,18 @@ export {
   MoneyInput,
   NumberInput,
   Select,
+  TextArea,
   TextInput,
   type MoneyInputProps,
   type NumberInputProps,
   type SelectOption,
   type SelectProps,
+  type TextAreaProps,
   type TextInputProps,
 } from "./inputs";
+export { Checklist, type ChecklistItem, type ChecklistProps } from "./Checklist";
+export { PickList, type PickItem, type PickListProps } from "./PickList";
 export { PillGroup, type PillGroupProps, type PillOption } from "./PillGroup";
+export { ReorderList, type ReorderListProps } from "./ReorderList";
 export { Sheet, type SheetProps } from "./Sheet";
 export { Toast, type ToastProps } from "./Toast";

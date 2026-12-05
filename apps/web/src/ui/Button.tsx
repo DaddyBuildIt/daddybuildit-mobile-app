@@ -71,3 +71,8 @@ export function ButtonLink({
     </Link>
   );
 }
+
+/** Buttons side by side that wrap onto the next line when there is no room (320px wide, big text). */
+export function ButtonRow({ children }: { children: ReactNode }) {
+  return <div className="bb-actions">{children}</div>;
+}

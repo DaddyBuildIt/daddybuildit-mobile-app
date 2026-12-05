@@ -599,6 +599,9 @@
   font-size: 1.4rem;
   min-width: 0;
 }
+.bb-sheet > * {
+  min-width: 0;
+}
 .bb-sheet:focus {
   outline: none;
 }
@@ -612,6 +615,156 @@
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-3);
+}
+
+/* Button row */
+.bb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Text area (shares the look of the other controls) */
+.bb-ctl textarea {
+  display: block;
+  width: 100%;
+  min-height: calc(var(--touch) * 1.6);
+  font: inherit;
+  font-size: 1rem;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--bg);
+  border: 2px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  min-width: 0;
+  resize: vertical;
+}
+.bb-ctl textarea:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 1px;
+  border-color: var(--focus);
+}
+.bb-ctl textarea[aria-invalid="true"] {
+  border-color: var(--danger);
+}
+.bb-ctl textarea:disabled {
+  opacity: 0.6;
+}
+
+/* Reorder list */
+.bb-reorder {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-3);
+}
+.bb-reorder__row {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+  padding: var(--space-3);
+  background: var(--surface-2);
+  border: 2px solid var(--line-soft);
+  border-radius: var(--radius-md);
+}
+.bb-reorder__controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+/* Pick list */
+.bb-picklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.bb-picklist__row {
+  display: grid;
+  gap: 2px;
+  width: 100%;
+  min-height: var(--touch);
+  padding: var(--space-3);
+  text-align: left;
+  font: inherit;
+  color: var(--ink);
+  background: var(--surface);
+  border: 2px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.bb-picklist__row:hover {
+  border-color: var(--line);
+}
+.bb-picklist__label {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.bb-picklist__detail {
+  font-size: 0.9rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+/* Checklist */
+.bb-checklist {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.bb-checklist__row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  min-height: var(--touch);
+  padding: var(--space-3);
+  border: 2px solid var(--line-soft);
+  border-radius: var(--radius-md);
+  background: var(--surface);
+  color: var(--ink);
+  text-decoration: none;
+}
+.bb-checklist__mark {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.75rem;
+  height: 1.75rem;
+  border: 2px solid var(--line);
+  border-radius: 50%;
+  font-weight: 800;
+  line-height: 1;
+}
+.bb-checklist__row--done .bb-checklist__mark {
+  background: var(--good-bg);
+  border-color: var(--good);
+  color: var(--good);
+}
+.bb-checklist__text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.bb-checklist__label {
+  font-weight: 800;
+  overflow-wrap: anywhere;
+}
+.bb-checklist__help {
+  font-size: 0.9rem;
+  color: var(--muted);
+  font-weight: 400;
+}
+.bb-checklist__state {
+  flex: none;
+  font-weight: 800;
+  color: var(--good);
 }
 
 /* On the dark wood card the numbers use light colours in both themes. */

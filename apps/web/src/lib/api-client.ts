@@ -62,3 +62,10 @@ export const apiGet = <T>(path: string) => call<T>("GET", path);
 
 export const apiPost = <T>(path: string, body?: unknown, options?: { idempotencyKey?: string }) =>
   call<T>("POST", path, body, options);
+
+export const apiPut = <T>(path: string, body?: unknown, options?: { idempotencyKey?: string }) =>
+  call<T>("PUT", path, body, options);
+
+export const apiPatch = <T>(path: string, body?: unknown) => call<T>("PATCH", path, body);
+
+export const apiDelete = <T>(path: string) => call<T>("DELETE", path);

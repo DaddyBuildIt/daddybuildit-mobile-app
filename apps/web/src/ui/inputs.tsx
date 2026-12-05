@@ -1,4 +1,10 @@
-import type { ChangeEvent, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
+import type {
+  ChangeEvent,
+  InputHTMLAttributes,
+  ReactNode,
+  SelectHTMLAttributes,
+  TextareaHTMLAttributes,
+} from "react";
 import { cx } from "./cx";
 import { Field } from "./Field";
 
@@ -151,6 +157,38 @@ export function Select({
               </option>
             ))}
           </select>
+        </Control>
+      )}
+    </Field>
+  );
+}
+
+export type TextAreaProps = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, "onChange"> &
+  FieldText & {
+    /** Called with the text as typed. */
+    onValueChange?: (value: string) => void;
+  };
+
+/** Several lines of text, such as a note. Three lines tall to start; the person can pull it taller. */
+export function TextArea({
+  label,
+  help,
+  error,
+  onValueChange,
+  id,
+  rows = 3,
+  ...rest
+}: TextAreaProps) {
+  return (
+    <Field label={label} help={help} error={error} id={id}>
+      {(control) => (
+        <Control>
+          <textarea
+            rows={rows}
+            {...rest}
+            {...control}
+            onChange={(e) => onValueChange?.(e.target.value)}
+          />
         </Control>
       )}
     </Field>
