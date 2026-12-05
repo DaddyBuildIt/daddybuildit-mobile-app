@@ -30,6 +30,7 @@ export const ROUTES: readonly { path: string; heading: string; as: Visitor }[] =
   { path: "/app/more/shop-rate", heading: "Shop rate", as: "member" },
   { path: "/app/more/kinds", heading: "Kinds of job", as: "member" },
   { path: "/app/more/lessons", heading: "What your jobs taught you", as: "member" },
+  { path: "/app/more/numbers", heading: "Your numbers", as: "member" },
   { path: "/app/more/customers", heading: "Customers", as: "member" },
   { path: "/app/more/sending", heading: "Sending quotes", as: "member" },
   { path: "/app/more/your-data", heading: "Your data", as: "member" },

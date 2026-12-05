@@ -518,3 +518,15 @@ Rules that must hold:
   `src/lib/quote-form.ts` skip a line that has a mark, so pressing twice, or reopening
   a saved draft, never multiplies twice.
 - Events added: `job_closed`, `suggestion_decided`, `multiplier_removed`.
+
+## Shop numbers
+
+`GET /api/v1/numbers?period=90d|year|all` (default 90d) answers for the signed-in shop only, read only, any member:
+`{ period, shopRateCents, closedJobs, quotes, workBooked, shopRateCheck, weeks }`.
+
+- `closedJobs` is read from the stored close-out snapshots (`readSnapshot`), with the month a job was closed in worked out in the shop's time zone: jobs, price, cost, hours, what an hour paid, hours against quoted, and the same by kind of work (ranked, marked above or below the shop rate), by stage (with the stage that ran over most) and by month.
+- `quotes` counts waiting, won, lost and cancelled, the win rate, the middle days to a yes, and the value waiting, in total and by kind of work.
+- `workBooked` is hours still booked, the pace over the last 4 weeks, weeks booked and money still to come.
+- `shopRateCheck` is `no_rate`, `not_enough` (fewer than 4 of the last 8 weeks have time) or `ok` with the paid hours a week assumed and logged and the rate at the logged hours. It never changes the stored rate.
+
+`period` limits closed jobs and finished quotes only; a quote still waiting, work booked and the rate check always look at now. The queries are in `src/server/numbers/`, the shapes and wording in `src/lib/numbers.ts`, the screen in `src/app/app/more/numbers/`. The route tests are `tests/unit/server/numbers.test.ts` and the phone tests are `tests/e2e/numbers.spec.ts`. The math is in `packages/engine/src/insights*.ts`.

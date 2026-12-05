@@ -65,3 +65,35 @@ export {
   type PriceResult,
 } from "./margin";
 export { canonicalizeQuote } from "./canonical";
+export {
+  computeClosedJobInsights,
+  type ClosedGroup,
+  type ClosedJobFigures,
+  type ClosedJobsInput,
+  type ClosedJobsResult,
+  type KindFigures,
+  type MonthFigures,
+  type StageFigures,
+  type VersusRate,
+} from "./insights";
+export {
+  computeQuoteOutcomes,
+  type QuoteFigures,
+  type QuoteKindOutcomes,
+  type QuoteOutcomes,
+  type QuoteOutcomesResult,
+  type QuoteState,
+} from "./insights-quotes";
+export {
+  computeWorkBooked,
+  type BookedJob,
+  type WorkBookedInput,
+  type WorkBookedResult,
+} from "./insights-booked";
+export {
+  computeShopRateCheck,
+  SHOP_RATE_CHECK_WEEKS_NEEDED,
+  type ShopRateCheckInput,
+  type ShopRateCheckResult,
+} from "./insights-rate";
+export { scaleBars } from "./insights-bars";

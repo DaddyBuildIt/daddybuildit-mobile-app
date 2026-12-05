@@ -1,0 +1,89 @@
+import type {
+  ClosedJobsResult,
+  QuoteOutcomesResult,
+  ShopRateCheckResult,
+  WorkBookedResult,
+} from "@benchbook/engine";
+
+/**
+ * Shop numbers: the shapes the API sends and the screens read. No money or time
+ * math here: every figure comes from `@benchbook/engine`. The words only compare
+ * two numbers the engine already gave, or name them.
+ */
+
+export const PERIODS = ["90d", "year", "all"] as const;
+export type Period = (typeof PERIODS)[number];
+
+export const PERIOD_LABELS: Record<Period, string> = {
+  "90d": "Last 90 days",
+  year: "Last 12 months",
+  all: "All time",
+};
+
+/** "in the last 90 days", for a sentence. */
+export const PERIOD_PHRASES: Record<Period, string> = {
+  "90d": "in the last 90 days",
+  year: "in the last 12 months",
+  all: "so far",
+};
+
+export function readPeriod(value: string | null | undefined): Period {
+  return PERIODS.find((p) => p === value) ?? "90d";
+}
+
+export type ShopRateCheckView = ShopRateCheckResult | { state: "no_rate" };
+
+/** What GET /api/v1/numbers sends. */
+export interface NumbersView {
+  period: Period;
+  /** The shop's current hourly rate, whole cents, or null when none is set. */
+  shopRateCents: number | null;
+  closedJobs: ClosedJobsResult;
+  quotes: QuoteOutcomesResult;
+  workBooked: WorkBookedResult;
+  shopRateCheck: ShopRateCheckView;
+  /** How many weeks of logged time the work-booked pace and the rate check look at. */
+  weeks: { pace: number; rateCheck: number };
+}
+
+/** "2026-11" as "Nov 2026". Months come from the server in the shop's time zone. */
+export function monthLabel(key: string): string {
+  const [y, m] = key.split("-");
+  const names = [
+    "Jan",
+    "Feb",
+    "Mar",
+    "Apr",
+    "May",
+    "Jun",
+    "Jul",
+    "Aug",
+    "Sep",
+    "Oct",
+    "Nov",
+    "Dec",
+  ];
+  return `${names[Number(m) - 1] ?? key} ${y}`;
+}
+
+/** "3 hours", "1 hour", "12.5 hours". Hours come from the engine, to 2 places. */
+export function hoursText(hours: number): string {
+  const text = String(Number(hours.toFixed(2)));
+  return `${text} ${hours === 1 ? "hour" : "hours"}`;
+}
+
+export function countText(n: number, one: string, many: string): string {
+  return `${n} ${n === 1 ? one : many}`;
+}
+
+/** "14% over", "8% under" or "right on the quote". */
+export function percentGapText(percent: number): string {
+  if (percent > 0) return `${percent}% over`;
+  if (percent < 0) return `${-percent}% under`;
+  return "right on the quote";
+}
+
+/** "the same day", "1 day" or "4 days". */
+export function daysText(days: number): string {
+  return days === 0 ? "the same day" : days === 1 ? "1 day" : `${days} days`;
+}
