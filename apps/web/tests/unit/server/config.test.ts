@@ -53,7 +53,13 @@ describe("settings", () => {
   });
 
   it("allows production mode for the local browser tests (test hooks on PGlite)", () => {
-    const c = loadConfig({ NODE_ENV: "production", BB_TEST_HOOKS: "1", SESSION_SECRET: GOOD });
+    // Since the senior-check fixes APP_URL must be given here too, and be this machine.
+    const c = loadConfig({
+      NODE_ENV: "production",
+      BB_TEST_HOOKS: "1",
+      SESSION_SECRET: GOOD,
+      APP_URL: "http://127.0.0.1:3200",
+    });
     expect(c.testHooks).toBe(true);
     expect(c.production).toBe(true);
   });
@@ -106,6 +112,72 @@ describe("settings", () => {
         APP_URL: "https://a.example.com",
       }),
     ).toThrow(/RATE_LIMIT_SCALE/);
+  });
+
+  describe("the browser-test switches on a copy that is not on this machine", () => {
+    // Exactly what apps/web/playwright.config.ts gives the server it starts.
+    const BROWSER_TESTS = {
+      NODE_ENV: "production",
+      APP_URL: "http://127.0.0.1:3370",
+      BB_TEST_HOOKS: "1",
+      DATABASE_URL: "",
+      BB_DATA_DIR: "/tmp/benchbook-e2e-x",
+      SESSION_SECRET: "browser-tests-only-session-secret-not-for-real-use",
+      RATE_LIMIT_SCALE: "100",
+    };
+
+    it("still lets the browser tests run as they are set up", () => {
+      const c = loadConfig(BROWSER_TESTS);
+      expect(c.testHooks).toBe(true);
+      expect(c.rateLimitScale).toBe(100);
+      expect(c.production).toBe(true);
+      expect(loadConfig({ ...BROWSER_TESTS, APP_URL: "http://localhost:3370" }).testHooks).toBe(
+        true,
+      );
+    });
+
+    it("refuses the test hooks unless APP_URL is this machine", () => {
+      for (const APP_URL of [
+        "https://app.example.com",
+        "http://192.168.1.20:3200",
+        "https://127.0.0.1.example.com",
+      ]) {
+        expect(
+          () => loadConfig({ ...BROWSER_TESTS, APP_URL, RATE_LIMIT_SCALE: "" }),
+          APP_URL,
+        ).toThrow(/BB_TEST_HOOKS/);
+        expect(
+          () => loadConfig({ BB_TEST_HOOKS: "1", SESSION_SECRET: GOOD, APP_URL }),
+          APP_URL,
+        ).toThrow(/BB_TEST_HOOKS/);
+      }
+    });
+
+    it("refuses a larger rate-limit scale unless APP_URL is this machine", () => {
+      expect(() =>
+        loadConfig({ ...BROWSER_TESTS, BB_TEST_HOOKS: "", APP_URL: "https://app.example.com" }),
+      ).toThrow(/RATE_LIMIT_SCALE/);
+      expect(() =>
+        loadConfig({
+          RATE_LIMIT_SCALE: "50",
+          SESSION_SECRET: GOOD,
+          APP_URL: "https://a.example.com",
+        }),
+      ).toThrow(/RATE_LIMIT_SCALE/);
+      // A scale of 1 changes nothing, so it is allowed anywhere.
+      expect(
+        loadConfig({
+          RATE_LIMIT_SCALE: "1",
+          SESSION_SECRET: GOOD,
+          APP_URL: "https://a.example.com",
+        }).rateLimitScale,
+      ).toBe(1);
+    });
+
+    it("in production, needs SESSION_SECRET and APP_URL even with the test hooks on", () => {
+      expect(() => loadConfig({ ...BROWSER_TESTS, SESSION_SECRET: "" })).toThrow(/SESSION_SECRET/);
+      expect(() => loadConfig({ ...BROWSER_TESTS, APP_URL: "" })).toThrow(/APP_URL/);
+    });
   });
 
   it("never puts a secret in its error message", () => {

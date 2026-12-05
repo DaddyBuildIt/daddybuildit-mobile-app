@@ -351,7 +351,9 @@ When a real sender is wired (on the owner's word):
 3. Decide whether the code stays in the subject line, which shows on a locked
    phone's screen.
 4. Keep `BB_TEST_HOOKS` off everywhere but this machine (the settings already
-   refuse it with `DATABASE_URL`).
+   refuse it with `DATABASE_URL`, and refuse it and `RATE_LIMIT_SCALE` above 1
+   unless `APP_URL` is 127.0.0.1 or localhost; in production `APP_URL` and
+   `SESSION_SECRET` are required even for the browser tests).
 
 ## Rules a route must never break
 
