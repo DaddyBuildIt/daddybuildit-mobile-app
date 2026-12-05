@@ -1,0 +1,125 @@
+
+
+# Engineering plan
+Written for the engineer or coding agent who builds it. Nothing here is approved to build yet.
+
+## Architecture choices
+Each row is a decision record in short: the options weighed, the pick, the reason, and what would change it. All picks are proposals until gate G2.
+| Choice | Options weighed | Pick | Why | What would change it | | First product | App Store app, or a web app that installs to the home screen | Web app | No Apple fee or review. Quote links need the web anyway. One codebase proves demand. Reuses the shop's pipeline | Pilot shows the web timer is not good enough for daily use | | iPhone app toolkit, later | Flutter 3.50, Expo SDK 58 (React Native), native Swift | Side-by-side test, leaning Expo | Expo's native tabs, SwiftUI parts, glass effect, widgets and Live Activities are stable. Flutter has no official version of Apple's current look and needs Swift for timers and widgets anyway. Expo shares TypeScript with the web app and the pricing engine | Flutter ships official support, or the test on your iPhone shows no difference | | Web framework | Next.js, Remix, SvelteKit | Next.js | Already proven here with the same checks and tests | None foreseen | | Database | Supabase Postgres, Neon, Firebase | Supabase, in its own organisation with its own projects | Row security lives in the database. The shop's rules and tests carry over. Plain Postgres, so it can move | Cost, or repeated outages | | Keeping shops apart | A database per shop, or shared tables with row security | Shared tables. Every row carries the shop's id. Row security on every table | Cheap and testable. A database per shop costs too much at $29 a month | A customer large enough to pay for isolation | | Sign-in | Passwords, emailed one-time code, passkeys | Emailed one-time code now, passkeys later | No passwords to steal. Supabase passkeys are still experimental | Passkeys leave beta | | Shape of the code | Many small services, or one well-divided application | One application with clear modules | One person and AI helpers maintain it. Split only on evidence | A module needs to scale apart | | Pricing math | In each screen, or one shared engine | One engine. The server is the judge | One answer everywhere, tested against fixed examples | None | | Our subscription billing | Stripe Billing, Paddle, Lemon Squeezy | Stripe Billing with Stripe Tax | Lowest fees, about 0.7% plus 0.5% plus card fees. Known here | Tax filing load grows: then a service that files for us, at about 3.5% to 5% | | Customer deposits | Stripe Connect, or the maker's own payment link | The maker's own link | No identity checks, disputes or tax forms land on us | Gate G6 only | | Working offline | Nothing, a queue in the browser, a full sync service | A queue in the browser for time and receipts | The need is small. A sync service adds $49 a month and a second moving part | The native app needs more | | Hosting | Netlify, Vercel, Cloudflare | Netlify, as a separate site with its own budget | Same pipeline as the shop | Credit cost | | Email | Resend | Resend, on a separate sending domain and key | Known here | None | | Receipt photos | Private file storage in Supabase | Same pattern as the shop's listing photos | Already built and tested once | None | | Usage numbers | An outside tracker, or our own events table | Our own events table | No extra company sees customer activity. Feeds the Back Office | A need for funnel tools we cannot build cheaply | | AI inside the product | AI drafts quotes, or none | None in version one | The handoff bars customer data in AI prompts without controls. The math must be explainable | Pilot shops ask for it, with consent and controls in place | 
+## The system in one picture
+[embed: proposed system · 3 ways in, 1 application, 3 services, 1 reporting path]
+The product never reads or writes the shop's database, and the Back Office never reaches into the product. The dashed box is the later iPhone app, which uses the same interface as the web app.
+
+## Data design and keeping shops apart
+One rule carries the design: every row belongs to exactly one shop, and the database itself refuses to show it to anyone else.
+| Group | Tables | What they hold | | Accounts | organizations, memberships | A shop and the people in it, each with a role | | Setup | rate_settings, job_types | Shop rate inputs kept by version, and templates for kinds of work | | Customers | customers | The maker's own customers. Personal data, the least needed | | Quotes | quotes, quote_versions, quote_lines | Each sent version is frozen and carries a fingerprint of its contents | | Approval | approvals | Typed name, time, internet address, device, the version's fingerprint and the consent wording shown | | Work | jobs, time_entries, expenses, change_orders | What really happened. A change order is a new quote version | | Learning | closeouts, suggestions | The quoted against actual result, and each proposed change with the jobs it came from | | Sharing | share_links, public_quotes | An unguessable link, and a cleaned copy holding only what the customer may see | | Billing | subscriptions | A mirror of Stripe. Stripe stays the source of truth for money | | Records | events, audit_log, privacy_requests, exports | Usage counts, who did what, and data requests | Rules
+- Every table carries the shop's id and has row security on. A member sees only rows of a shop they belong to.
+- Links between tables include the shop's id, so a row can never point at another shop's row.
+- A quote version cannot be changed once sent. The database refuses the update.
+- The customer's page reads only the cleaned copy, found by its link. It can never reach costs, hours, margin or the customer list.
+- Money is stored as whole cents. Quantities keep their unit. Times are stored in universal time with the shop's time zone alongside.
+- Every table and column carries a note saying what it holds and whether it is personal data, as the shop's database does.
+- Tables change only through migration files, applied to the test project first. Changes are made in two safe steps: add the new shape, move over, then remove the old.
+- The shop itself joins as an ordinary account with no special access.
+Tests that must pass on every change
+- The schema builds from nothing.
+- No table exists without row security.
+- For every table: shop A cannot read, change, delete or link to a row of shop B.
+- The public role can read one cleaned quote by its link and nothing else.
+- A sent quote version cannot be altered, and its fingerprint still matches.
+The marketplace seam. Public profiles, listings and inquiries are designed as their own cleaned tables with a field for where each lead came from. They are not created until gate G6.
+
+## The pricing engine
+One small library does all the math. The screens use it to show live numbers. The server uses the same code and has the final say. It reads no database and calls no service, so the same inputs always give the same cents.
+The formulas
+| Number | How it is worked out | | Shop rate | (Yearly overhead + the pay you want + helper wages) divided by billable hours in a year | | Material cost | Quantity times unit cost, plus a waste percentage set per material | | Job cost | Material cost + hours times shop rate + direct extras such as delivery or finish | | Price | Job cost divided by (1 minus margin). Margin and markup are both shown, because they are often confused | | Deposit | The maker's choice. The app shows a plain note where a state limits deposits. It is not legal advice | | Gap | Actual minus quoted, by stage, for hours and for materials | | Profit per hour | (Price minus actual materials minus extras) divided by actual hours | | Suggestion | For a kind of job with at least three closed jobs: the middle ratio of actual to quoted hours, by stage. Offered as a multiplier, kept within set limits, always shown with the jobs behind it | Rules
+- Money is whole cents from start to finish. No fractions of a cent are ever stored.
+- Rounding happens once, at each line total, half up. Rounding a price to the nearest dollar or five dollars is a separate, visible last step.
+- Units are explicit: board feet, square feet, linear feet, each, hours and minutes. Conversions live in one table.
+- Every result comes with its working, so any number on screen can be explained.
+- Each quote version records the engine version that produced it. An old quote always recomputes to the same total.
+- A suggestion never changes a price by itself. The maker accepts, edits or dismisses it.
+Tests
+- A file of worked examples with known answers, including your own cutting board numbers.
+- Checks that hold for any input: lines add up to the total, the same input gives the same output, and price is never below cost at a positive margin.
+- The server recomputes every quote it receives and rejects a total that does not match.
+A drum sander payback calculator, from the example in the handoff, fits this engine well and is a good fourth free calculator. It is not in version one of the app.
+
+## The interface and working offline
+The web app and the later iPhone app talk to the same versioned interface, so the phone app does not need a second back end.
+Signed-in requests
+- Every request is checked for who is asking. The shop is worked out from that person's membership on the server, never taken from what the app claims.
+- Every input is checked against a written schema before it is used.
+- Every call that creates something carries a one-time key, so a retry never creates it twice.
+- Requests are rate limited per person and per shop.
+- The interface is versioned from the first day, and its description is generated from the same schemas the code uses.
+The customer's quote page
+- Two public calls only: read a quote by its link, and approve it.
+- The link is a long random value. Only its fingerprint is stored. It can expire and be revoked.
+- No internal id ever appears in a web address.
+- The same response comes back for a wrong link as for an expired one, so links cannot be probed.
+- Approval records the typed name, the time, the internet address, the device, the consent wording and the fingerprint of the exact version approved. A copy goes to both sides by email.
+Messages from Stripe
+- Each message's signature is checked.
+- Each message id is stored once, so a repeat is ignored.
+- Handlers can run twice without harm.
+Working with no signal
+| Action | Offline | When the signal returns | | Start or stop a timer | Saved on the phone with its own id and time | Sent once. The one-time key stops duplicates | | Photograph a receipt | Saved on the phone | Uploaded, then attached to the job | | Read today's jobs | Shown from the last saved copy, marked with its age | Refreshed | | Build or send a quote | Not offered offline in version one | Needs the server to check the math | Time entries are only ever added, never merged, so two devices cannot conflict. An edit to a note takes the latest change and logs the earlier one.
+Your data is yours
+- One button exports everything a shop has entered, as spreadsheet files and as a structured file.
+- Deleting an account removes its data within 30 days, and a test proves it.
+- Starting data comes in by spreadsheet import. Links to QuickBooks, Etsy, Shopify or Square wait for gate G5.
+
+## Security, privacy and legal
+The product would hold other businesses' prices and customer names. The design assumes someone will try to read another shop's data, guess a quote link and forge a payment message, and it tests against each.
+| Threat | Guard | How it is proven | | One shop reads another's data | Row security on every table. The shop's id in every key. No master key in any app | A test for every table on every change | | Someone guesses a quote link | A long random value, stored only as a fingerprint, with expiry, revoke and rate limits | A test, plus an outside review | | An approved quote is altered | Frozen versions. The fingerprint is stored with the approval and emailed to both sides | A test | | An account is taken over | Sign-in by emailed one-time code, short sessions, an email on a new device, rate limits | A test | | A key leaks | Keys live only in the host's settings, never in code or chat. Separate keys for each environment. A written rotation routine | Secrets scan on every change | | A forged payment message | Signature check and a store of message ids already seen | A test | | Malicious input | Checked inputs, safe database queries, a strict content policy in the browser | Tests and scans | | A poisoned software package | Locked versions, an audit on every change, a list of every package shipped | The same checks the shop runs | | Data loss | Daily backups, a restore drill each month, point-in-time recovery once income covers its cost of about $100 a month | The drill itself | | AI helpers see customer data | Made-up data only in development and in prompts. Any look at live data needs your approval and is logged | Review of access logs | | Abuse of the free tools | Rate limits and bot checks | Monitoring | Standards. The OWASP checklist for web applications at its second level, and its mobile checklist once there is a phone app. An independent human security review before public release, as the handoff requires.
+Privacy
+- Collect the least needed. A maker's customer needs a name and a way to reach them, nothing more.
+- The customer-data rules already built for the shop carry over: how long each kind of record is kept, how a person asks for their data or its removal, an audit log and an incident register.
+- Export and delete are in version one.
+- United States customers only at launch.
+- A privacy policy and terms written or reviewed by a lawyer before the first paid customer.
+Questions for a lawyer and an accountant, before public release
+- Does building and installing cabinets or built-ins fall under Pennsylvania's home improvement law, and what must a quote and an approval contain there and in other states?
+- Is the approval flow a valid electronic signature for consumers, and how long must the record be kept?
+- Terms of use: that the tool is not legal advice, a cap on liability, and who answers for the wording in a maker's own contract.
+- Does a maker using their own payment link leave us clear of money handling rules?
+- Sales tax on our subscription in Pennsylvania and elsewhere, and whether Stripe Tax is enough.
+- A separate company for the software, who owns the code, and insurance.
+- A privacy policy, and which state privacy laws apply.
+- A trademark opinion on the new name.
+- Apple's rules once a phone app sells subscriptions.
+- For gate G6 only: who collects sales tax in a marketplace, seller identity rules and tax forms.
+What AI helpers may and may not do
+| May | May not | | Write code, tests and documents on branches | Release, or change a live database, without your switch | | Run checks and staging | Run a migration that deletes data | | Draft replies to support requests | Decide a refund, a billing dispute or a security incident | | Read made-up data | Read live customer data without approval | 
+## The release pipeline
+The same pipeline the shop uses, in a new private repository. Nothing reaches customers except through it.
+| Stage | What runs | What stops it | | Every change | A branch and a pull request. Format, lint, type checks, unit tests, build, secrets scan, package audit | Any red check | | Added for this product | The schema builds from nothing. The keep-shops-apart tests. The pricing examples. Accessibility checks on the main screens. Browser tests at phone size | Any failure | | Preview | A private preview of the change with made-up data | Your look, for anything visual | | Staging | A staging copy with its own test database, and the full browser suite | Any red test | | Release | You flip the release switch. The workflow publishes, runs smoke tests and rolls back by itself if they fail | The switch being off | | After | Uptime checks, error alerts, a nightly backup, a monthly restore drill | An alert reaches you only for an outage, a wave of failed payments or a security event | Environments. Local with made-up data, staging with a test database, and production. Live data is never copied down.
+Database changes. Only through migration files, test project first. Each change lands in two safe steps, so the previous release still works if a rollback is needed.
+Service targets
+| Target | Level | | The app is up | 99.5% of each month | | The customer's quote page loads on a phone | Under 2 seconds for 95 in 100 loads | | Keep-shops-apart test failures | None, ever | | Restore drill | Passes every month | | Your time on support | Under 2 hours a week, or the product is not ready to grow | When the iPhone app comes. A pinned toolchain, signing keys held only in the build service, TestFlight for testers, and a phased release. Apple allows over-the-air updates for fixes only, so features go through review. A bad App Store release cannot be instantly rolled back, so the server keeps working with the previous app version.
+Rules for AI helpers. The new repository gets its own short instruction file, written after you approve the build, with the rules you already use: the cheapest model that keeps the quality, small reviewable changes, no release without your switch.
+
+## Measuring use
+The product records its own usage in one table of events. No outside tracker sees what a shop does.
+The events
+| Stage | Events | | Arriving | signed_up, rate_setup_done | | Quoting | quote_created, quote_sent, quote_viewed, quote_approved, deposit_marked | | Working | timer_started, time_logged, receipt_added, change_order_added | | Learning | job_closed, suggestion_shown, suggestion_accepted | | Paying | trial_started, subscribed, plan_changed, cancelled, refunded | | Leaving | export_requested, account_deleted | Each event holds its name, the shop's id, the time and a few plain fields. It never holds a customer's name, an email or free text.
+The numbers that matter, in order
+| Number | Meaning | Why it matters | | Share of jobs with time logged | Of jobs in progress, how many have any hours against them | The core habit. If this is low, nothing else works | | First job closed | Shops that have seen one quoted against actual result | The moment the product proves itself | | First quote sent within 7 days | Shops that got started | Early warning on setup friction | | Shops active this week | Any quote, time entry or close-out | Health | | Quotes approved | Approved divided by sent | What the maker cares about most | | Shops lost each month | Cancelled divided by paying at the start of the month | Drives every scenario | | Monthly income and its movement | New, upgrades, downgrades, lost | Read from Stripe, the source of truth for money | Rules
+- Money numbers always come from Stripe. Use numbers come from the events table. They are never mixed.
+- Daily totals are worked out in database views. The Back Office reads the totals, as set out in the Back Office audit tab.
+- When a shop deletes its account, its events lose the shop's id.
+- Marketing pages count visits without cookies or cross-site tracking.
+- A data warehouse is not needed until the events table is too large for plain queries. That is years away at this size.
+
+## Running costs and ways out
+About $60 a month to run at the start, before AI usage. Every vendor has a documented way out.
+| Service | Cost at the start | What raises it | The way out | | Supabase | $25 a month for the plan, plus about $10 for each extra project. A staging and a live project come to about $35 to $45 | Larger compute at about $15, then $60. Point-in-time recovery at about $100 | It is plain Postgres. Export and load into any Postgres host | | Hosting | Counted at $10 to $20 a month. Not verified | Traffic | Any host that runs Node | | Stripe | No monthly fee. About 2.9% plus 30 cents a payment, 0.7% for billing, 0.5% for tax | Volume | Export customers and plans. Paddle is the main alternative | | Resend | Counted as free at pilot volume. Not verified | Email volume | Any email sending service | | Web address | About $20 a year | None | Transfer it | | Apple, later | $99 a year, and 15% of sales made inside the app | Sales above $1 million a year move to 30% | The web checkout stays | | RevenueCat, later | Free up to $2,500 a month of sales, then 1% | Sales | Apple's own tools directly | | A sync service, only if needed | $0 to $49 a month | Devices | Our own queue | | AI usage for building and upkeep | Unknown. Assumed $1,000 a month while building and $300 after | How much is built | Measured in the proof step, with a ceiling you set | The shop's two Supabase projects use both free slots, so the product's database starts on the paid plan.
+When to spend more
+| Sign | Step | | Slow queries, or connection limits reached | Move to the next compute size | | 50 paying shops | Turn on point-in-time recovery | | A customer asks for a security report | Supabase shares its audit report only on its Team plan. Weigh that cost against the deal | | The iPhone app is approved at gate G5 | Apple membership, which needs a business number called a D-U-N-S for a company account | The three-year model. The script behind the scenarios is saved with this work and will go into the new repository if a build is approved. It runs month by month with these inputs: paid customers start in month 5, a payment fee of 4.1% plus 30 cents, $60 a month to run, AI usage as above, and marketing of $0, $300 and $1,000 a month in the three cases.
+
+## Build sequence and what must be true at each gate
+Seven gates, the same ones the handoff proposed. Each has tests that either pass or fail, and each needs your approval before the next begins.
+| Gate | Work before it | What must be true to pass | Passing allows | | G0 Discovery | This document | The audit and the evidence are reviewed. Decision 1 is made | The proof step | | G1 Demand | Six-week proof step | 30 or more fitting shops, 10 or more calls, 10 or more refundable deposits, and half of those interviewed already track hours on some jobs | The design step | | G2 Design | Two to three weeks. A clickable prototype, the decision records, the threat list and a cost ceiling | You approve the prototype on your iPhone. Five pilot shops complete a quote in it without help. The lawyer's questions are sent | Building on local and staging only | | G3 Pilot | Three to four months of build | Every test in the list below passes | A closed paid pilot of 10 to 25 shops | | G4 Release | 60 days of pilot | 60% of pilot shops close at least one job with time logged. 70% are still paying at day 60. Support takes under 2 hours a week. The outside security review has no serious finding open. Terms, privacy policy and sales tax are in place | Public release on the web | | G5 Growth | Public release | 50 paying shops. Fewer than 4 in 100 lost each month. Any paid channel earns back its cost within 12 months. Half of all time entries come from phones | The iPhone toolkit test, the iPhone app, and the first outside links | | G6 Marketplace | Public shop pages in use | The conditions in the Product plan tab | One narrow commerce pilot | Tests for gate G3
+| # | Test | Passes when | | 1 | First value | A new shop goes from sign-up to a sent quote in under 10 minutes without help, timed with five pilot shops | | 2 | The math | Every worked example gives its known answer. The server rejects a quote whose total was changed | | 3 | Shops kept apart | No failure across every table. No table without row security | | 4 | Approval record | An approved version cannot be changed, and its fingerprint matches the copy emailed to both sides | | 5 | No signal | A timer started in airplane mode on your iPhone appears once, with the right times, after reconnecting | | 6 | Close-out | The sample job shows quoted against actual to the cent | | 7 | Your data is yours | Export returns everything entered. A deleted account is gone within 30 days, proven with a moved clock | | 8 | Readable by everyone | No serious accessibility finding. Screens hold up at twice the text size | | 9 | Recovery | A restore from backup into a scratch project succeeds | | 10 | Billing | In Stripe's test mode a subscription starts, renews, fails, cancels and refunds, and the app's record matches each time | | 11 | Release safety | A release that fails its smoke test rolls back by itself | Stop rules. Miss a gate and the work stops there. It comes back to you with what was learned and a choice: one more attempt with a stated change, or shelve it. No gate is passed on a promise.
+The decision log. The decisions table on the first tab is the log until a repository exists. After that it moves to a decisions file in the repository, with each record dated and marked as measured or assumed.

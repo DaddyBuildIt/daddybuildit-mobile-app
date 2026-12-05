@@ -1,0 +1,757 @@
+<title>Shop Calculators Preview</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;700;800&family=Nunito+Sans:wght@400;600;700;800&display=swap">
+<style>
+/* Layout: one calm column on a phone (result first, then inputs); on desktop each calculator is inputs left, result right. */
+:root {
+  --bg: #f7edda;
+  --surface: #fffaf0;
+  --surface-2: #f0e1c4;
+  --line: #e2cca4;
+  --ink: #3a2411;
+  --muted: #6b4a2c;
+  --accent: #e07c10;
+  --accent-ink: #241304;
+  --accent-text: #9c5207;
+  --focus: #1d5fd1;
+  --good: #3f6b1f;
+  --good-bg: #eef7e6;
+  --warn: #9a3412;
+  --warn-bg: #fdeede;
+  --wood: #241304;
+  --wood-ink: #fff6de;
+  --shadow: 0 4px 14px rgba(58, 31, 14, 0.07);
+  --font-display: "Baloo 2", "Trebuchet MS", "Avenir Next", system-ui, sans-serif;
+  --font-body: "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius: 18px;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #1a0f04;
+    --surface: #2a1809;
+    --surface-2: #3a2410;
+    --line: #5a3a1c;
+    --ink: #fff0d2;
+    --muted: #cdb48f;
+    --accent: #f8a81c;
+    --accent-ink: #241304;
+    --accent-text: #ffc24d;
+    --focus: #8db8ff;
+    --good: #9fd57a;
+    --good-bg: #22301a;
+    --warn: #ffb48a;
+    --warn-bg: #3b2012;
+    --wood: #120a02;
+    --wood-ink: #fff6de;
+    --shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg: #1a0f04;
+  --surface: #2a1809;
+  --surface-2: #3a2410;
+  --line: #5a3a1c;
+  --ink: #fff0d2;
+  --muted: #cdb48f;
+  --accent: #f8a81c;
+  --accent-ink: #241304;
+  --accent-text: #ffc24d;
+  --focus: #8db8ff;
+  --good: #9fd57a;
+  --good-bg: #22301a;
+  --warn: #ffb48a;
+  --warn-bg: #3b2012;
+  --wood: #120a02;
+  --wood-ink: #fff6de;
+  --shadow: 0 4px 18px rgba(0, 0, 0, 0.4);
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.5;
+  padding-block: 0 56px;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  -webkit-text-size-adjust: 100%;
+}
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 10; }
+.wrap { max-width: 1040px; margin: 0 auto; }
+h1, h2, h3 { font-family: var(--font-display); line-height: 1.12; margin: 0; text-wrap: balance; color: var(--ink); }
+h1 { font-size: clamp(2.1rem, 8vw, 3.2rem); font-weight: 800; }
+h2 { font-size: clamp(1.6rem, 5.5vw, 2.1rem); font-weight: 800; }
+h3 { font-size: 1.15rem; font-weight: 700; }
+p { margin: 0; }
+.num { font-variant-numeric: tabular-nums; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 6px; }
+
+/* Preview strip */
+.preview-strip { margin-top: 12px; border: 2px dashed var(--line); border-radius: 14px; padding: 10px 14px; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; background: var(--surface-2); }
+.preview-strip .tag { font-size: 0.78rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); flex: 1 1 100%; }
+
+/* Nav */
+.nav { position: sticky; top: calc(env(safe-area-inset-top, 0px) + 8px); z-index: 20; margin-top: 14px; display: flex; gap: 2px; padding: 4px; background: var(--surface); border: 1px solid var(--line); border-radius: 999px; box-shadow: var(--shadow); }
+.nav a { flex: 1 1 0; min-width: 0; min-height: 44px; display: flex; align-items: center; justify-content: center; text-align: center; text-decoration: none; color: var(--ink); font-weight: 700; font-size: 0.9rem; border-radius: 999px; padding: 0 4px; }
+.nav a:hover { background: var(--surface-2); }
+.nav a.cta { background: var(--accent); color: var(--accent-ink); }
+
+/* Sticky readout (phone only, shown while a calculator's inputs are on screen and its result is not) */
+.readout { position: fixed; left: 0; right: 0; top: calc(env(safe-area-inset-top, 0px) + 68px); z-index: 19; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); pointer-events: none; }
+.readout-in { max-width: 1040px; margin: 0 auto; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 0 12px; background: var(--wood); color: var(--wood-ink); border-radius: 14px; padding: 8px 16px; box-shadow: var(--shadow); pointer-events: auto; }
+.ro-label { font-size: 0.85rem; font-weight: 700; color: var(--wood-ink); opacity: 0.8; }
+.ro-val { font-family: var(--font-display); font-weight: 800; font-size: 1.2rem; font-variant-numeric: tabular-nums; }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+@media (min-width: 880px) { .readout { display: none !important; } }
+.ctl input { scroll-margin-top: 150px; }
+
+/* Intro */
+.intro { padding: 36px 0 8px; display: grid; gap: 14px; }
+.eyebrow { font-size: 0.8rem; font-weight: 800; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-text); }
+.lede { font-size: 1.1rem; color: var(--muted); max-width: 60ch; }
+.notice { border: 2px solid var(--line); background: var(--surface); border-radius: var(--radius); padding: 14px 16px; max-width: 60ch; }
+.notice strong { display: block; }
+
+.examples { margin-top: 20px; display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; justify-content: space-between; background: var(--wood); color: var(--wood-ink); border-radius: var(--radius); padding: 14px 16px; }
+.examples p { flex: 1 1 220px; min-width: 0; font-weight: 600; }
+
+/* Sections */
+section.calc, section.signup { padding-top: 56px; scroll-margin-top: 72px; }
+.calc-head { display: grid; gap: 6px; margin-bottom: 18px; }
+.calc-head p { color: var(--muted); max-width: 60ch; }
+.calc-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+.calc-grid > * { min-width: 0; }
+.result-col { order: -1; }
+@media (min-width: 880px) {
+  .calc-grid { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); gap: 24px; align-items: start; }
+  .result-col { order: 0; position: sticky; top: 84px; }
+}
+.card { background: var(--surface); border: 2px solid var(--line); border-radius: var(--radius); padding: 18px; box-shadow: var(--shadow); }
+.card + .card { margin-top: 16px; }
+.card h3 { margin-bottom: 12px; }
+
+/* Fields */
+.fields { display: grid; gap: 14px 12px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.fields .full { grid-column: 1 / -1; }
+.field { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.field > label, legend.lab { font-weight: 700; font-size: 0.95rem; line-height: 1.25; }
+.field .help { font-size: 0.85rem; color: var(--muted); line-height: 1.3; }
+.ctl { position: relative; display: block; }
+.ctl input { width: 100%; min-height: 48px; font: inherit; font-size: 1rem; font-variant-numeric: tabular-nums; color: var(--ink); background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 0 12px; }
+.ctl.pre input { padding-left: 28px; }
+.ctl.suf input { padding-right: 30px; }
+.ctl .aff { position: absolute; top: 50%; transform: translateY(-50%); color: var(--muted); font-weight: 700; pointer-events: none; }
+.ctl.pre .aff { left: 12px; }
+.ctl.suf .aff { right: 12px; }
+.ctl input:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; border-color: var(--focus); }
+input[type="email"] { width: 100%; min-height: 48px; font: inherit; font-size: 1rem; color: var(--ink); background: var(--bg); border: 2px solid var(--line); border-radius: 12px; padding: 0 12px; }
+input[type="email"]:focus-visible { outline: 3px solid var(--focus); outline-offset: 1px; border-color: var(--focus); }
+
+/* Buttons */
+.btn { font: inherit; font-weight: 800; min-height: 48px; padding: 0 20px; border-radius: 999px; border: 2px solid transparent; cursor: pointer; color: var(--accent-ink); background: var(--accent); }
+.btn:hover { filter: brightness(1.06); }
+.btn.ghost { background: transparent; color: var(--ink); border-color: var(--line); }
+.btn.on-dark { background: var(--accent); color: var(--accent-ink); }
+.btn.big { width: 100%; min-height: 54px; font-size: 1.1rem; }
+.link-btn { font: inherit; font-size: 0.9rem; font-weight: 700; color: var(--accent-text); background: none; border: 0; padding: 0 4px; min-height: 44px; cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+
+/* Segmented radio pills */
+legend { padding: 0; }
+fieldset { border: 0; padding: 0; margin: 0; min-width: 0; }
+.pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.pill { position: relative; }
+.pill input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+.pill span { display: flex; align-items: center; min-height: 48px; padding: 6px 16px; border: 2px solid var(--line); border-radius: 999px; background: var(--bg); font-weight: 700; line-height: 1.2; }
+.pill input:checked + span { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.pill input:focus-visible + span { outline: 3px solid var(--focus); outline-offset: 2px; }
+.pills.stack .pill { flex: 1 1 100%; }
+.pills.stack .pill span { border-radius: 14px; }
+.check { display: flex; gap: 12px; align-items: center; min-height: 48px; font-weight: 700; }
+.check input { width: 26px; height: 26px; accent-color: var(--accent); flex: none; }
+
+/* Results */
+.result { display: grid; gap: 14px; }
+.result .label { font-size: 0.85rem; font-weight: 800; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.big-num { font-family: var(--font-display); font-weight: 800; font-size: clamp(2.6rem, 13vw, 3.8rem); line-height: 1; font-variant-numeric: tabular-nums; letter-spacing: -0.01em; overflow-wrap: anywhere; }
+.big-num small { font-size: 0.4em; font-weight: 700; color: var(--muted); letter-spacing: 0; }
+.big-num.is-dash { color: var(--muted); }
+.hint { color: var(--muted); font-size: 0.95rem; }
+.rows { display: grid; gap: 0; margin: 0; }
+.rows > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); }
+.rows dt { color: var(--muted); font-size: 0.95rem; min-width: 0; }
+.rows dd { margin: 0; font-weight: 800; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.badge { display: inline-block; font-weight: 800; padding: 6px 12px; border-radius: 999px; font-size: 0.95rem; }
+.badge.good { background: var(--good-bg); color: var(--good); }
+.badge.warn { background: var(--warn-bg); color: var(--warn); }
+.callout { background: var(--surface-2); border-radius: 14px; padding: 12px 14px; font-size: 0.97rem; }
+.callout b { font-variant-numeric: tabular-nums; }
+.tiles { display: grid; gap: 10px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tile { background: var(--bg); border: 2px solid var(--line); border-radius: 14px; padding: 12px; min-width: 0; }
+.tile .label { display: block; margin-bottom: 2px; }
+.tile .v { font-family: var(--font-display); font-weight: 800; font-size: 1.6rem; line-height: 1.1; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.tile.main { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+.tile.main .label { color: var(--accent-ink); }
+
+details.how { border-top: 1px solid var(--line); padding-top: 4px; }
+details.how summary { cursor: pointer; font-weight: 800; min-height: 44px; display: flex; align-items: center; color: var(--accent-text); list-style: none; }
+details.how summary::-webkit-details-marker { display: none; }
+details.how summary::before { content: "+"; display: inline-block; width: 1.2em; font-weight: 800; }
+details.how[open] summary::before { content: "-"; }
+details.how ul { margin: 4px 0 8px; padding: 0; list-style: none; display: grid; gap: 8px; }
+details.how li { font-variant-numeric: tabular-nums; font-size: 0.95rem; padding-left: 12px; border-left: 3px solid var(--line); overflow-wrap: anywhere; }
+
+/* Sign-up */
+.signup { }
+.signup-grid { display: grid; gap: 16px; grid-template-columns: 1fr; }
+.signup-grid > * { min-width: 0; }
+@media (min-width: 880px) { .signup-grid { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 24px; align-items: start; } }
+.quote { font-family: var(--font-display); font-size: clamp(1.25rem, 4.6vw, 1.6rem); font-weight: 700; line-height: 1.3; margin: 0; padding: 0; border: 0; }
+.quote { display: grid; gap: 4px; }
+.quote span { display: block; }
+.price { display: grid; gap: 4px; }
+.price .amt { font-family: var(--font-display); font-weight: 800; font-size: 2.6rem; line-height: 1; font-variant-numeric: tabular-nums; }
+.price .amt small { font-size: 0.45em; color: var(--muted); font-weight: 700; }
+.plain-list { margin: 0; padding-left: 1.2em; display: grid; gap: 6px; }
+.form-msg { border-radius: 14px; padding: 12px 14px; font-weight: 700; background: var(--good-bg); color: var(--good); }
+.form-msg.err { background: var(--warn-bg); color: var(--warn); }
+.fine { font-size: 0.88rem; color: var(--muted); }
+footer { margin-top: 48px; padding-top: 18px; border-top: 1px solid var(--line); font-size: 0.9rem; color: var(--muted); }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; animation: none !important; } }
+</style>
+
+<div class="wrap">
+
+<div class="preview-strip" role="group" aria-labelledby="pv-label">
+  <div class="tag" id="pv-label">Preview controls (not on the real page)</div>
+  <fieldset>
+    <legend class="lab" style="font-weight:700;font-size:0.95rem">Price shown in the sign-up section</legend>
+    <div class="pills">
+      <label class="pill"><input type="radio" name="pv-price" id="pv-29" value="29" checked><span>Version A: $29 a month</span></label>
+      <label class="pill"><input type="radio" name="pv-price" id="pv-49" value="49"><span>Version B: $49 a month</span></label>
+    </div>
+  </fieldset>
+</div>
+
+<nav class="nav" aria-label="Sections">
+  <a href="#shop-rate">Shop rate</a>
+  <a href="#job-check">Job check</a>
+  <a href="#margin">Margin</a>
+  <a href="#sign-up" class="cta">Sign up</a>
+</nav>
+
+<div class="readout" id="readout" hidden><div class="readout-in"><span class="ro-label" id="ro-label"></span><span class="ro-val" id="ro-val"></span></div></div>
+<div class="sr-only" id="sr-live" aria-live="polite" role="status"></div>
+
+<header class="intro">
+  <p class="eyebrow">Daddy Build It, DuBois, PA</p>
+  <h1>Free shop calculators</h1>
+  <p class="lede">Three quick tools for small wood shops. Find your real shop rate. Check what a finished job paid per hour. Stop mixing up margin and markup. Nothing you type leaves this page.</p>
+  <div class="notice">
+    <strong>We have not built this yet.</strong>
+    <span>We are finding out whether enough shops want a pricing app before we do. Its working name is Benchbook. The calculators are free to use. The <a href="#sign-up" style="color:var(--accent-text);font-weight:700">sign-up at the bottom</a> tells us if you would want the app.</span>
+  </div>
+</header>
+
+<div class="examples" role="region" aria-label="Example numbers">
+  <p id="examples-text">Example numbers for a one-person shop are filled in. Type over them with your own.</p>
+  <button type="button" class="btn on-dark" id="clear-examples">Clear examples</button>
+</div>
+
+<!-- 1 -->
+<section class="calc" id="shop-rate" data-n="1" aria-labelledby="h-rate">
+  <div class="calc-head">
+    <h2 id="h-rate">Your true shop rate</h2>
+    <p>What one billable hour has to bring in so the shop pays its bills and pays you.</p>
+  </div>
+  <div class="calc-grid">
+    <div class="result-col" data-role="result">
+      <div class="card result">
+        <div>
+          <span class="label">Your hourly shop rate</span>
+          <div class="big-num" id="r1-rate">-</div>
+        </div>
+        <p class="hint" id="r1-hint"></p>
+        <dl class="rows">
+          <div><dt>Overhead per hour</dt><dd id="r1-ovh">-</dd></div>
+          <div><dt>Pay per hour</dt><dd id="r1-pay">-</dd></div>
+          <div><dt>Billable hours per year</dt><dd id="r1-hours">-</dd></div>
+          <div><dt>Overhead per year</dt><dd id="r1-yo">-</dd></div>
+        </dl>
+        <details class="how"><summary>How this was worked out</summary><ul id="w1"></ul></details>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h3>Monthly overhead</h3>
+        <div class="fields">
+          <div class="field"><label for="oh-rent">Shop space or rent</label><span class="ctl pre"><span class="aff">$</span><input id="oh-rent" inputmode="decimal" autocomplete="off" data-k="oh" data-ex="350"></span></div>
+          <div class="field"><label for="oh-util">Utilities</label><span class="ctl pre"><span class="aff">$</span><input id="oh-util" inputmode="decimal" autocomplete="off" data-k="oh" data-ex="180"></span></div>
+          <div class="field"><label for="oh-ins">Insurance</label><span class="ctl pre"><span class="aff">$</span><input id="oh-ins" inputmode="decimal" autocomplete="off" data-k="oh" data-ex="120"></span></div>
+          <div class="field"><label for="oh-tools">Tools and upkeep</label><span class="ctl pre"><span class="aff">$</span><input id="oh-tools" inputmode="decimal" autocomplete="off" data-k="oh" data-ex="150"></span></div>
+          <div class="field"><label for="oh-soft">Software</label><span class="ctl pre"><span class="aff">$</span><input id="oh-soft" inputmode="decimal" autocomplete="off" data-k="oh" data-ex="40"></span></div>
+          <div class="field"><label for="oh-veh">Vehicle</label><span class="ctl pre"><span class="aff">$</span><input id="oh-veh" inputmode="decimal" autocomplete="off" data-k="oh" data-ex="200"></span></div>
+          <div class="field full"><label for="oh-other">Other</label><span class="ctl pre"><span class="aff">$</span><input id="oh-other" inputmode="decimal" autocomplete="off" data-k="oh" data-ex="60"></span></div>
+        </div>
+      </div>
+      <div class="card">
+        <h3>Your pay and your time</h3>
+        <div class="fields">
+          <div class="field full"><label for="pay-year">Pay you want per year</label><span class="ctl pre"><span class="aff">$</span><input id="pay-year" inputmode="decimal" autocomplete="off" data-ex="55000"></span></div>
+          <div class="field"><label for="weeks">Weeks worked per year</label><span class="ctl"><input id="weeks" inputmode="decimal" autocomplete="off" data-ex="48"></span></div>
+          <div class="field"><label for="hpw">Hours in the shop per week</label><span class="ctl"><input id="hpw" inputmode="decimal" autocomplete="off" data-ex="40"></span></div>
+          <div class="field full"><label for="bill-pct">Share of those hours you can bill to a job</label><span class="ctl suf"><input id="bill-pct" inputmode="decimal" autocomplete="off" data-ex="50"><span class="aff">%</span></span><span class="help">Time spent on quotes, cleanup, ordering and driving is not billable.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 2 -->
+<section class="calc" id="job-check" data-n="2" aria-labelledby="h-job">
+  <div class="calc-head">
+    <h2 id="h-job">What a finished job really paid per hour</h2>
+    <p>Put in the real numbers from a job you are done with. See what you took home for each hour you worked.</p>
+  </div>
+  <div class="calc-grid">
+    <div class="result-col" data-role="result">
+      <div class="card result">
+        <div>
+          <span class="label">This job paid you</span>
+          <div class="big-num" id="r2-paid">-</div>
+        </div>
+        <div id="r2-compare"></div>
+        <p class="hint" id="r2-hint"></p>
+        <dl class="rows">
+          <div><dt>Pay per hour you wanted</dt><dd id="r2-want">-</dd></div>
+          <div><dt>Price that would have paid your rate</dt><dd id="r2-price">-</dd></div>
+          <div><dt>Left over for you</dt><dd id="r2-net">-</dd></div>
+          <div><dt>Per hour before overhead</dt><dd id="r2-before">-</dd></div>
+        </dl>
+        <details class="how"><summary>How this was worked out</summary><ul id="w2"></ul></details>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <h3>The job</h3>
+        <div class="fields">
+          <div class="field full"><label for="j-price">Price you charged</label><span class="ctl pre"><span class="aff">$</span><input id="j-price" inputmode="decimal" autocomplete="off" data-ex="1850"></span></div>
+          <div class="field"><label for="j-mat">Materials</label><span class="ctl pre"><span class="aff">$</span><input id="j-mat" inputmode="decimal" autocomplete="off" data-ex="420"></span></div>
+          <div class="field"><label for="j-other">Other job costs</label><span class="ctl pre"><span class="aff">$</span><input id="j-other" inputmode="decimal" autocomplete="off" data-ex="90"></span><span class="help">Hardware, finish, delivery, help.</span></div>
+          <div class="field"><label for="j-fee">Card or platform fee</label><span class="ctl suf"><input id="j-fee" inputmode="decimal" autocomplete="off" data-ex="3"><span class="aff">%</span></span></div>
+          <div class="field"><label for="j-hours">Total hours you put in</label><span class="ctl"><input id="j-hours" inputmode="decimal" autocomplete="off" data-ex="28"></span><span class="help">Design, customer time, building, finishing, delivery.</span></div>
+          <div class="field full"><label for="j-ovh">Overhead per hour</label><span class="ctl pre"><span class="aff">$</span><input id="j-ovh" inputmode="decimal" autocomplete="off"></span><span class="help" id="j-ovh-help">Filled in from calculator 1. You can change it.</span><button type="button" class="link-btn" id="j-ovh-reset" hidden style="justify-self:start">Use calculator 1 again</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- 3 -->
+<section class="calc" id="margin" data-n="3" aria-labelledby="h-margin">
+  <div class="calc-head">
+    <h2 id="h-margin">Margin against markup</h2>
+    <p>They sound alike and they are not. Enter your cost and one other number. You get the rest.</p>
+  </div>
+  <div class="calc-grid">
+    <div class="result-col" data-role="result">
+      <div class="card result">
+        <div class="tiles" id="r3-tiles">
+          <div class="tile main"><span class="label">Price</span><span class="v" id="r3-price">-</span></div>
+          <div class="tile"><span class="label">Profit</span><span class="v" id="r3-profit">-</span></div>
+          <div class="tile"><span class="label">Markup</span><span class="v" id="r3-markup">-</span></div>
+          <div class="tile"><span class="label">Margin</span><span class="v" id="r3-margin">-</span></div>
+        </div>
+        <p class="hint" id="r3-hint"></p>
+        <p class="callout" id="r3-mix"></p>
+        <details class="how"><summary>How this was worked out</summary><ul id="w3"></ul></details>
+      </div>
+    </div>
+    <div>
+      <div class="card">
+        <div class="fields">
+          <div class="field full"><label for="m-cost">What it costs you</label><span class="ctl pre"><span class="aff">$</span><input id="m-cost" inputmode="decimal" autocomplete="off" data-ex="600"></span></div>
+          <fieldset class="full">
+            <legend class="lab">The one number you already know</legend>
+            <div class="pills">
+              <label class="pill"><input type="radio" name="m-known" id="m-known-markup" value="markup" checked><span>Markup</span></label>
+              <label class="pill"><input type="radio" name="m-known" id="m-known-margin" value="margin"><span>Margin</span></label>
+              <label class="pill"><input type="radio" name="m-known" id="m-known-price" value="price"><span>Price</span></label>
+            </div>
+          </fieldset>
+          <div class="field full"><label for="m-value" id="m-value-label">Markup percent</label><span class="ctl suf" id="m-value-ctl"><input id="m-value" inputmode="decimal" autocomplete="off" data-ex="30"><span class="aff" id="m-aff">%</span></span><span class="help">Markup is profit as a share of cost. Margin is profit as a share of price.</span></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- Sign up -->
+<section class="signup" id="sign-up" aria-labelledby="h-signup">
+  <div class="calc-head">
+    <h2 id="h-signup">Benchbook, a pricing app for small wood shops</h2>
+    <p class="quote" style="margin-top:8px"><span>Tell me, before I say yes, what this job has to cost.</span><span>Tell me, when it is done, what it really paid.</span><span>Then fix my next quote.</span></p>
+  </div>
+  <div class="signup-grid">
+    <div>
+      <div class="card">
+        <h3>Not built yet</h3>
+        <p>We have not built this yet. We are finding out whether enough shops want it before we do. Benchbook is a working name and may change.</p>
+        <p style="margin-top:12px"><b>If you leave your email:</b></p>
+        <ul class="plain-list" style="margin-top:6px">
+          <li>You get one email if it gets built.</li>
+          <li>Maybe an invitation to a 20-minute call.</li>
+          <li>Nothing else. Unsubscribe any time.</li>
+        </ul>
+        <p class="fine" style="margin-top:12px">Emails are kept in a list of their own, never mixed with the shop's customers.</p>
+      </div>
+      <div class="card price" id="price-card">
+        <span class="label" style="font-size:0.85rem;font-weight:800;letter-spacing:0.06em;text-transform:uppercase;color:var(--muted)">Planned price</span>
+        <div class="amt"><span id="price-amt">$29</span> <small>a month</small></div>
+        <p><b>Founding price:</b> the first 25 shops keep their price for as long as they stay.</p>
+        <p class="fine">Nothing to pay today. There is nothing to buy yet.</p>
+      </div>
+    </div>
+    <form class="card" id="signup-form" novalidate>
+      <h3>Tell me if you build it</h3>
+      <div class="fields" style="margin-top:12px">
+        <fieldset class="full">
+          <legend class="lab">What you make</legend>
+          <div class="pills stack">
+            <label class="pill"><input type="radio" name="make" id="make-custom" value="custom"><span>Custom work built to order</span></label>
+            <label class="pill"><input type="radio" name="make" id="make-finished" value="finished"><span>Finished pieces at set prices</span></label>
+            <label class="pill"><input type="radio" name="make" id="make-both" value="both"><span>Both</span></label>
+            <label class="pill"><input type="radio" name="make" id="make-hobby" value="hobby"><span>Hobby for now</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="full">
+          <legend class="lab">Quotes you write in a month</legend>
+          <div class="pills">
+            <label class="pill"><input type="radio" name="quotes" id="quotes-low" value="0-1"><span>0 to 1</span></label>
+            <label class="pill"><input type="radio" name="quotes" id="quotes-mid" value="2-5"><span>2 to 5</span></label>
+            <label class="pill"><input type="radio" name="quotes" id="quotes-high" value="6+"><span>6 or more</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="full">
+          <legend class="lab">People in the shop</legend>
+          <div class="pills">
+            <label class="pill"><input type="radio" name="people" id="people-one" value="1"><span>Just me</span></label>
+            <label class="pill"><input type="radio" name="people" id="people-few" value="2-5"><span>2 to 5</span></label>
+            <label class="pill"><input type="radio" name="people" id="people-many" value="6+"><span>6 or more</span></label>
+          </div>
+        </fieldset>
+        <fieldset class="full">
+          <legend class="lab">In the United States</legend>
+          <div class="pills">
+            <label class="pill"><input type="radio" name="us" id="us-yes" value="yes"><span>Yes</span></label>
+            <label class="pill"><input type="radio" name="us" id="us-no" value="no"><span>No</span></label>
+          </div>
+        </fieldset>
+        <div class="field full"><label for="su-email">Email</label><input type="email" id="su-email" name="email" inputmode="email" autocomplete="email" placeholder="you@yourshop.com"></div>
+        <label class="check full" for="su-call"><input type="checkbox" id="su-call" name="call"><span>I'd do a 20-minute call</span></label>
+        <div class="full"><button type="submit" class="btn big" id="su-submit">Tell me if you build it</button></div>
+        <div class="full" id="su-msg" role="status" aria-live="polite" hidden></div>
+      </div>
+    </form>
+  </div>
+</section>
+
+<footer>Daddy Build It, DuBois, PA. This is a preview draft. Nothing here is sent or saved.</footer>
+</div>
+
+<script>
+/*__CALC_CORE__*/
+
+(function () {
+  var $ = function (id) { return document.getElementById(id); };
+  var M = formatMoney;
+
+  // ---- inputs
+  var oh = ['oh-rent','oh-util','oh-ins','oh-tools','oh-soft','oh-veh','oh-other'];
+  var examples = Array.prototype.slice.call(document.querySelectorAll('[data-ex]'));
+  var ovhOwn = false; // true once the person types their own overhead per hour
+  var cleared = false;
+
+  function money(id) { return parseMoney($(id).value); }
+  function num(id, max) { return parseNumber($(id).value, max); }
+  function blank(id) { return $(id).value.trim() === ''; }
+  function bad(id) { return !blank(id) && parseNumber($(id).value) === null; }
+  function lines(el, arr) { el.innerHTML = ''; arr.forEach(function (t) { var li = document.createElement('li'); li.textContent = t; el.appendChild(li); }); }
+  function setDash(ids) { ids.forEach(function (id) { $(id).textContent = '-'; }); }
+  function dashClass(id, on) { $(id).classList.toggle('is-dash', on); }
+  function hrs(h) { return formatNumber(h, 2); }
+
+  var last1 = null;
+  var RO = {};
+
+  function calc1() {
+    var anyBad = oh.concat(['pay-year','weeks','hpw','bill-pct']).some(bad);
+    var r = shopRate({
+      overheadMonthlyCents: oh.map(function (id) { return money(id) || 0; }),
+      payYearCents: money('pay-year'),
+      weeks: num('weeks'), hoursPerWeek: num('hpw'), billablePct: num('bill-pct')
+    });
+    last1 = r.ok ? r : null;
+    var hint = '';
+    if (anyBad) hint = 'Use numbers only, like 350 or 55000. Nothing negative.';
+    else if (!r.ok && r.reason === 'missing') hint = 'Fill in weeks worked, hours per week and the billable share to see your rate.';
+    else if (!r.ok && r.reason === 'range') hint = 'Check the numbers: a year has 52 weeks, a week has 168 hours, and the billable share tops out at 100%.';
+    else if (!r.ok && r.reason === 'nohours') hint = 'You need some billable hours to get a rate. Put in more than zero for weeks, hours and billable share.';
+    $('r1-hint').textContent = hint;
+    $('r1-hint').hidden = !hint;
+    var w = $('w1');
+    if (!r.ok) {
+      setDash(['r1-rate','r1-ovh','r1-pay','r1-hours','r1-yo']); dashClass('r1-rate', true);
+      lines(w, ['Fill in the boxes above and the working shows here.']);
+      RO[1] = ['Shop rate', '-'];
+      refreshJob(); return;
+    }
+    dashClass('r1-rate', false);
+    $('r1-rate').innerHTML = M(r.rateCents) + ' <small>an hour</small>';
+    $('r1-ovh').textContent = M(r.overheadPerHourCents);
+    $('r1-pay').textContent = M(r.payPerHourCents);
+    RO[1] = ['Shop rate', M(r.rateCents) + ' an hour'];
+    $('r1-hours').textContent = hrs(r.billableHours) + ' hours';
+    $('r1-yo').textContent = M(r.yearlyOverheadCents);
+    lines(w, [
+      'Overhead each month: ' + M(r.monthlyOverheadCents) + '.',
+      'Overhead each year: ' + M(r.monthlyOverheadCents) + ' x 12 = ' + M(r.yearlyOverheadCents) + '.',
+      'Billable hours: ' + formatNumber(num('weeks'), 2) + ' weeks x ' + formatNumber(num('hpw'), 2) + ' hours x ' + formatNumber(num('bill-pct'), 2) + '% = ' + hrs(r.billableHours) + ' hours.',
+      'Shop rate: (' + M(r.yearlyOverheadCents) + ' overhead + ' + M(r.payYearCents) + ' pay) / ' + hrs(r.billableHours) + ' hours = ' + M(r.rateCents) + '.',
+      'Overhead per hour: ' + M(r.yearlyOverheadCents) + ' / ' + hrs(r.billableHours) + ' = ' + M(r.overheadPerHourCents) + '.',
+      'Pay per hour: ' + M(r.rateCents) + ' - ' + M(r.overheadPerHourCents) + ' = ' + M(r.payPerHourCents) + '. Each step is rounded to the cent, half up.'
+    ]);
+    refreshJob();
+  }
+
+  // overhead per hour follows calculator 1 until the person edits it
+  function refreshJob() {
+    if (!ovhOwn) {
+      $('j-ovh').value = last1 ? (last1.overheadPerHourCents / 100).toFixed(2) : '';
+    }
+    $('j-ovh-reset').hidden = !ovhOwn;
+    $('j-ovh-help').textContent = ovhOwn ? 'Your own number. Calculator 1 says ' + (last1 ? M(last1.overheadPerHourCents) : 'nothing yet') + '.' : 'Filled in from calculator 1. You can change it.';
+    calc2();
+  }
+
+  function calc2() {
+    var ids = ['j-price','j-mat','j-other','j-fee','j-hours','j-ovh'];
+    var anyBad = ids.some(bad);
+    var wanted = last1 ? last1.payPerHourCents : null;
+    var r = jobCheck({
+      priceCents: money('j-price'), materialsCents: money('j-mat'), otherCents: money('j-other'),
+      feePct: num('j-fee'), hours: num('j-hours'), overheadPerHourCents: money('j-ovh'),
+      wantedPayPerHourCents: wanted
+    });
+    var hint = '';
+    if (anyBad) hint = 'Use numbers only, like 1850 or 3. Nothing negative.';
+    else if (!r.ok && r.reason === 'noprice') hint = 'Put in the price you charged to see what the job paid.';
+    else if (!r.ok && r.reason === 'nohours') hint = 'Put in the hours you worked, more than zero. The pay per hour needs them.';
+    else if (!r.ok && r.reason === 'range') hint = 'A fee can be at most 100%. Check that number.';
+    $('r2-hint').textContent = hint; $('r2-hint').hidden = !hint;
+    var cmp = $('r2-compare'); cmp.innerHTML = '';
+    var w = $('w2');
+    if (!r.ok) {
+      setDash(['r2-paid','r2-want','r2-price','r2-net','r2-before']); dashClass('r2-paid', true);
+      $('r2-want').textContent = wanted ? M(wanted) : '-';
+      lines(w, ['Fill in the job above and the working shows here.']);
+      RO[2] = ['This job paid you', '-']; tick();
+      return;
+    }
+    dashClass('r2-paid', false);
+    $('r2-paid').innerHTML = M(r.paidPerHourCents) + ' <small>an hour</small>';
+    RO[2] = ['This job paid you', M(r.paidPerHourCents) + ' an hour'];
+    $('r2-net').textContent = M(r.netCents);
+    $('r2-before').textContent = M(r.beforeOverheadPerHourCents);
+    var steps = [
+      'Card or platform fee: ' + M(r.priceCents) + ' x ' + formatNumber(num('j-fee') || 0, 2) + '% = ' + M(r.feesCents) + '.',
+      'Overhead for the job: ' + M(money('j-ovh') || 0) + ' an hour x ' + hrs(r.hours) + ' hours = ' + M(r.overheadCents) + '.',
+      'Left over: ' + M(r.priceCents) + ' - ' + M(r.feesCents) + ' fees - ' + M(r.materialsCents) + ' materials - ' + M(r.otherCents) + ' other costs - ' + M(r.overheadCents) + ' overhead = ' + M(r.netCents) + '.',
+      'Paid per hour: ' + M(r.netCents) + ' / ' + hrs(r.hours) + ' hours = ' + M(r.paidPerHourCents) + '.',
+      'Before overhead: (' + M(r.priceCents) + ' - ' + M(r.feesCents) + ' - ' + M(r.materialsCents) + ' - ' + M(r.otherCents) + ') / ' + hrs(r.hours) + ' = ' + M(r.beforeOverheadPerHourCents) + ' an hour.'
+    ];
+    if (r.wantedPayPerHourCents) {
+      var gap = r.gapPerHourCents;
+      $('r2-want').textContent = M(r.wantedPayPerHourCents);
+      var b = document.createElement('span');
+      if (gap >= 0) { b.className = 'badge good'; b.textContent = gap === 0 ? 'Right on the pay you wanted' : M(gap) + ' an hour above the pay you wanted'; }
+      else { b.className = 'badge warn'; b.textContent = M(-gap) + ' an hour below the pay you wanted'; }
+      cmp.appendChild(b);
+      steps.push('Compared with the ' + M(r.wantedPayPerHourCents) + ' an hour you wanted: ' + M(r.paidPerHourCents) + ' - ' + M(r.wantedPayPerHourCents) + ' = ' + M(gap) + '.');
+      if (r.priceToHitCents === null) {
+        $('r2-price').textContent = '-';
+        steps.push('A fee of 100% takes the whole price, so no price can hit your rate.');
+      } else {
+        $('r2-price').textContent = M(r.priceToHitCents);
+        steps.push('Price that hits your rate: (' + M(r.wantedTotalCents) + ' wanted pay for ' + hrs(r.hours) + ' hours + ' + M(r.materialsCents) + ' + ' + M(r.otherCents) + ' + ' + M(r.overheadCents) + ' overhead) / (1 - ' + formatNumber((num('j-fee') || 0) / 100, 4) + ' fee) = ' + M(r.priceToHitCents) + '.');
+      }
+    } else {
+      $('r2-want').textContent = '-'; $('r2-price').textContent = '-';
+      var p = document.createElement('p'); p.className = 'hint';
+      p.textContent = 'Fill in calculator 1 to compare this with the pay you want.';
+      cmp.appendChild(p);
+    }
+    lines(w, steps);
+    tick();
+  }
+
+  // ---- calculator 3
+  var lastMarg = null;
+  function mode() { return document.querySelector('input[name="m-known"]:checked').value; }
+  function applyMode() {
+    var m = mode();
+    $('m-value-label').textContent = m === 'markup' ? 'Markup percent' : m === 'margin' ? 'Margin percent' : 'Price you want to charge';
+    var ctl = $('m-value-ctl');
+    ctl.className = m === 'price' ? 'ctl pre' : 'ctl suf';
+    $('m-aff').textContent = m === 'price' ? '$' : '%';
+  }
+  function calc3() {
+    var m = mode();
+    var anyBad = bad('m-cost') || bad('m-value');
+    var val = m === 'price' ? money('m-value') : num('m-value');
+    var r = marginMarkup({ costCents: money('m-cost'), known: m, value: val });
+    lastMarg = r.ok ? r : null;
+    var hint = '';
+    if (anyBad) hint = 'Use numbers only, like 600 or 30. Nothing negative.';
+    else if (!r.ok && r.reason === 'margin100') hint = 'A margin of 100% or more is not possible. Profit can never be all of the price. Try a number under 100.';
+    else if (!r.ok && r.reason === 'nocost') hint = 'Put in what the job costs you to start.';
+    else if (!r.ok && r.reason === 'novalue') hint = 'Put in your ' + m + ' to see the rest.';
+    else if (!r.ok && r.reason === 'zero') hint = 'With no cost and no price there is nothing to work out.';
+    $('r3-hint').textContent = hint; $('r3-hint').hidden = !hint;
+    var w = $('w3');
+    var mixEl = $('r3-mix');
+    if (!r.ok) {
+      setDash(['r3-price','r3-profit','r3-markup','r3-margin']);
+      mixEl.textContent = 'The classic mix-up: a 30% markup is a 23.1% margin, not 30%.';
+      lines(w, ['Fill in the boxes and the working shows here.']);
+      RO[3] = ['Price and margin', '-']; tick();
+      return;
+    }
+    RO[3] = ['Price and margin', M(r.priceCents) + (r.marginPct === null ? '' : ', margin ' + formatPercent(r.marginPct))]; tick();
+    $('r3-price').textContent = M(r.priceCents);
+    $('r3-profit').textContent = M(r.profitCents);
+    $('r3-markup').textContent = r.markupPct === null ? '-' : formatPercent(r.markupPct);
+    $('r3-margin').textContent = r.marginPct === null ? '-' : formatPercent(r.marginPct);
+    if (r.markupPct !== null && r.markupPct >= 0 && r.marginPct !== null) {
+      mixEl.textContent = 'The classic mix-up: a ' + formatPercent(r.markupPct) + ' markup is a ' + formatPercent(r.marginPct) + ' margin, not ' + formatPercent(r.markupPct) + '.';
+    } else {
+      mixEl.textContent = 'The classic mix-up: a 30% markup is a 23.1% margin, not 30%.';
+    }
+    var s = [];
+    var cost = M(r.costCents);
+    if (m === 'markup') {
+      s.push('Price: ' + cost + ' x (1 + ' + formatNumber(val / 100, 4) + ') = ' + M(r.priceCents) + '.');
+    } else if (m === 'margin') {
+      s.push('Price: ' + cost + ' / (1 - ' + formatNumber(val / 100, 4) + ') = ' + M(r.priceCents) + '.');
+    } else {
+      s.push('Price: the ' + M(r.priceCents) + ' you entered.');
+    }
+    s.push('Profit: ' + M(r.priceCents) + ' - ' + cost + ' = ' + M(r.profitCents) + '.');
+    if (r.markupPct !== null && m !== 'markup') s.push('Markup: profit / cost = ' + M(r.profitCents) + ' / ' + cost + ' = ' + formatPercent(r.markupPct, 2) + '.');
+    if (r.marginPct !== null && m !== 'margin') s.push('Margin: profit / price = ' + M(r.profitCents) + ' / ' + M(r.priceCents) + ' = ' + formatPercent(r.marginPct, 2) + '.');
+    s.push('Markup divides profit by cost. Margin divides profit by price. That is why margin is always the smaller number.');
+    lines(w, s);
+  }
+
+  // switching modes carries the current answer into the box
+  var prevMode = 'markup';
+  document.querySelectorAll('input[name="m-known"]').forEach(function (el) {
+    el.addEventListener('change', function () {
+      var m = mode();
+      var r = lastMarg;
+      applyMode();
+      if (r && m !== prevMode) {
+        var v = m === 'price' ? r.priceCents / 100 : m === 'markup' ? r.markupPct : r.marginPct;
+        $('m-value').value = v === null || v === undefined ? '' : (m === 'price' ? v.toFixed(2) : String(Math.round(v * 100) / 100));
+      } else if (!r) { $('m-value').value = ''; }
+      prevMode = m;
+      calc3();
+    });
+  });
+
+  // ---- sticky readout
+  var roEl = $('readout'), sr = $('sr-live'), secs = Array.prototype.slice.call(document.querySelectorAll('section.calc'));
+  var cur = 0, srTimer = null, raf = 0;
+  function pick() {
+    var vh = window.innerHeight, top = 120, found = 0;
+    secs.forEach(function (s) {
+      if (found) return;
+      var inputs = s.querySelector('.calc-grid > div:not(.result-col)').getBoundingClientRect();
+      var res = s.querySelector('.result-col').getBoundingClientRect();
+      var inView = inputs.top < vh - 40 && inputs.bottom > top + 40;
+      var resView = res.bottom > top && res.top < vh;
+      if (inView && !resView) found = +s.getAttribute('data-n');
+    });
+    return found;
+  }
+  function paint() {
+    raf = 0;
+    cur = pick();
+    if (!cur || !RO[cur]) { roEl.hidden = true; return; }
+    $('ro-label').textContent = RO[cur][0];
+    $('ro-val').textContent = RO[cur][1];
+    roEl.hidden = false;
+  }
+  function tick() {
+    if (!raf) raf = requestAnimationFrame(paint);
+    clearTimeout(srTimer);
+    srTimer = setTimeout(function () { var n = cur || 0; if (n && RO[n]) sr.textContent = RO[n][0] + ': ' + RO[n][1]; }, 900);
+  }
+  window.addEventListener('scroll', function () { if (!raf) raf = requestAnimationFrame(paint); }, { passive: true });
+  window.addEventListener('resize', tick);
+  // keep a focused field clear of the nav and readout
+  document.addEventListener('focusin', function (e) {
+    var t = e.target; if (!t || t.tagName !== 'INPUT' || window.innerWidth >= 880) return;
+    setTimeout(function () { var r = t.getBoundingClientRect(); if (r.top < 150 || r.bottom > window.innerHeight - 300) window.scrollBy(0, r.top - 200); }, 50);
+  });
+
+  // ---- wiring
+  function all() { calc1(); calc3(); tick(); }
+  document.querySelectorAll('input[inputmode="decimal"]').forEach(function (el) {
+    el.addEventListener('input', function () {
+      if (el.id === 'j-ovh') { ovhOwn = true; calc2(); $('j-ovh-reset').hidden = false; $('j-ovh-help').textContent = 'Your own number. Calculator 1 says ' + (last1 ? M(last1.overheadPerHourCents) : 'nothing yet') + '.'; return; }
+      if (el.id.indexOf('j-') === 0) { calc2(); return; }
+      if (el.id.indexOf('m-') === 0) { calc3(); return; }
+      calc1();
+    });
+  });
+  $('j-ovh-reset').addEventListener('click', function () { ovhOwn = false; refreshJob(); $('j-ovh').focus(); });
+
+  function setExamples(on) {
+    examples.forEach(function (el) { el.value = on ? el.getAttribute('data-ex') : ''; });
+    ovhOwn = false;
+    $('m-known-markup').checked = true; prevMode = 'markup'; applyMode();
+    if (!on) $('m-value').value = '';
+    cleared = !on;
+    $('clear-examples').textContent = on ? 'Clear examples' : 'Fill in the examples again';
+    $('examples-text').textContent = on ? 'Example numbers for a one-person shop are filled in. Type over them with your own.' : 'The examples are cleared. Type in your own numbers.';
+    all();
+  }
+  $('clear-examples').addEventListener('click', function () { setExamples(cleared); });
+
+  // ---- preview price switch
+  document.querySelectorAll('input[name="pv-price"]').forEach(function (el) {
+    el.addEventListener('change', function () { $('price-amt').textContent = '$' + el.value; });
+  });
+
+  // ---- sign-up form (preview: sends and stores nothing)
+  $('signup-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var msg = $('su-msg'); msg.hidden = false;
+    var email = $('su-email').value.trim();
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      msg.className = 'form-msg err';
+      msg.textContent = 'Add an email address we could write to, like you@yourshop.com.';
+      $('su-email').focus();
+      return;
+    }
+    msg.className = 'form-msg';
+    msg.textContent = 'Preview only. Nothing was sent or saved.';
+  });
+
+  setExamples(true);
+})();
+</script>

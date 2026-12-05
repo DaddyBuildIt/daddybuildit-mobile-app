@@ -1,0 +1,12 @@
+node_modules
+.next
+dist
+out
+coverage
+package-lock.json
+docs/ENGINEERING-PLAN.txt
+prototype/reference
+prototype/dist
+.data
+test-results
+playwright-report
