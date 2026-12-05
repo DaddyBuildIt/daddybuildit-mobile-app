@@ -319,6 +319,67 @@ test.describe("one phone, more than one person", () => {
     await expect(offlineSecond.getByText(/waiting to send/)).toHaveCount(0);
   });
 
+  test("a person whose session ran out keeps their saved time: the next person's sign-in never sends it or shows it", async ({
+    page,
+    context,
+  }) => {
+    const { email, jobId, title } = await phoneReady(page, "lapsed", "Lapsed Person Table");
+    // Nothing of the first person's stays open that could send on its own.
+    await page.goto("about:blank");
+
+    // The first person saves time with no signal and walks away without signing out.
+    const offline = await offlinePage(context);
+    await offline.goto("/timer");
+    await offline.getByLabel("Minutes").fill("15");
+    await offline.getByRole("button", { name: "Add this time" }).click();
+    await expect(offline.getByText("1 entry waiting to send")).toBeVisible();
+    await offline.close();
+    await context.setOffline(false);
+
+    // Their session ends (no sign-out), and the next person signs in on the same phone.
+    await context.clearCookies();
+    await signIn(page.request, uniqueEmail("next"), { shopName: "Next Demo Joinery" });
+    const sentEntries: string[] = [];
+    context.on("request", (r) => {
+      if (r.method() === "POST" && r.url().includes("/time-entries")) sentEntries.push(r.url());
+    });
+
+    const second = await context.newPage();
+    // Notes whether the first person's job title is ever on the screen, even for a moment.
+    await second.addInitScript((t) => {
+      const w = window as unknown as { sawTitle: boolean };
+      w.sawTitle = false;
+      new MutationObserver(() => {
+        if (document.documentElement.textContent?.includes(t)) w.sawTitle = true;
+      }).observe(document, { childList: true, subtree: true, characterData: true });
+    }, title);
+    await second.goto("/timer");
+    await expect(second.getByText("Nothing is saved on this phone yet")).toBeVisible();
+    await expect(second.getByText("You are signed in, but your jobs are not saved")).toBeVisible();
+    await settle(second);
+    expect(await second.evaluate(() => (window as unknown as { sawTitle: boolean }).sawTitle)).toBe(
+      false,
+    );
+    await expect(second.getByText(/waiting to send/)).toHaveCount(0);
+    expect(sentEntries).toEqual([]);
+    await waitForNoProfile(second);
+    // The first person's entry is still on the phone, under their id, waiting (not refused).
+    const kept = await outboxOnPhone(second);
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({ state: "waiting", attempts: 0 });
+    expect(kept[0]!.path).toContain(jobId);
+    await second.close();
+
+    // The first person signs in again on this phone: their time is sent, exactly once, as theirs.
+    await context.clearCookies();
+    await signIn(page.request, email);
+    await page.goto("/app");
+    await expect.poll(async () => (await outboxOnPhone(page)).length).toBe(0);
+    expect(sentEntries).toHaveLength(1);
+    const { job } = await api(page, "get", `/api/v1/jobs/${jobId}`, undefined, 200);
+    expect(job.totals.loggedMinutes).toBe(15);
+  });
+
   test("a phone that was never signed in says so and offers sign-in", async ({ page }) => {
     await page.goto("/timer");
     await expect(page.getByText("Nothing is saved on this phone yet")).toBeVisible();
@@ -449,3 +510,33 @@ test.describe("the customer's page", () => {
     await expect(page.getByText("This link is not active", { exact: true }).first()).toBeVisible();
   });
 });
+
+/** Every entry saved on this phone and not yet sent, whoever saved it. */
+async function outboxOnPhone(
+  page: Page,
+): Promise<{ path: string; state: string; attempts: number; userId: string }[]> {
+  return page.evaluate(
+    () =>
+      new Promise((resolve) => {
+        const open = indexedDB.open("benchbook-offline");
+        open.onerror = () => resolve([]);
+        open.onsuccess = () => {
+          const db = open.result;
+          if (!db.objectStoreNames.contains("outbox")) {
+            db.close();
+            resolve([]);
+            return;
+          }
+          const all = db.transaction("outbox").objectStore("outbox").getAll();
+          all.onsuccess = () => {
+            db.close();
+            resolve(all.result);
+          };
+          all.onerror = () => {
+            db.close();
+            resolve([]);
+          };
+        };
+      }),
+  );
+}

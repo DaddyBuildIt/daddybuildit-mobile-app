@@ -154,6 +154,60 @@ describe("flush", () => {
     expect(JSON.parse(init.body as string)).toEqual({ n: 7 });
   });
 
+  it("says whose each item is, from the item itself (also for items saved before this rule)", async () => {
+    // An item saved by an older version of the app has the same shape: its ids are all it needs.
+    await addItem({
+      id: "old-item-0001",
+      userId: "user-a",
+      shopId: "shop-1",
+      method: "POST",
+      path: "/api/v1/jobs/x/time-entries",
+      body: { n: 1 },
+      createdAt: 1,
+      attempts: 2,
+      lastTriedAt: 5,
+      state: "waiting",
+      refusal: null,
+    });
+    const fetchMock = vi.fn(async () => new Response("{}", { status: 201 }));
+    vi.stubGlobal("fetch", fetchMock);
+    await flush(ME);
+    vi.unstubAllGlobals();
+    const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit];
+    expect(init.headers).toMatchObject({
+      "X-Benchbook-Person": "user-a",
+      "X-Benchbook-Shop": "shop-1",
+      "Idempotency-Key": "old-item-0001",
+    });
+    // The body is untouched, so a resend of an item sent before still matches its first send.
+    expect(JSON.parse(init.body as string)).toEqual({ n: 1 });
+  });
+
+  it("stops when someone else is signed in, and keeps every item exactly as it was", async () => {
+    const [a, b] = [await put(1), await put(2)];
+    const calls: string[] = [];
+    const send: Send = async (item) => {
+      calls.push(item.id);
+      return {
+        kind: "response",
+        status: 409,
+        error: { code: "other_person", message: "Someone else's." },
+      };
+    };
+    expect(await flush({ ...ME, send })).toEqual({
+      sent: 0,
+      kept: 2,
+      refused: 0,
+      stoppedBecause: "other_person",
+    });
+    expect(calls).toEqual([a.id]);
+    const left = await listItems(ME);
+    expect(left.map((i) => [i.id, i.state, i.attempts, i.lastTriedAt])).toEqual([
+      [a.id, "waiting", 0, null],
+      [b.id, "waiting", 0, null],
+    ]);
+  });
+
   it("stops at a failed send, keeps it and every later item, and counts the try", async () => {
     const [a, b, c] = [await put(1), await put(2), await put(3)];
     const calls: string[] = [];

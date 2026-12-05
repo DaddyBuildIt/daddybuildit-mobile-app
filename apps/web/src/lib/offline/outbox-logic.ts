@@ -3,6 +3,8 @@
  * is easy to test. See README.md in this folder for the server contract.
  */
 
+import { OTHER_PERSON } from "../written-by";
+
 export interface Refusal {
   status: number;
   code: string;
@@ -39,6 +41,8 @@ export type Decision =
   | { action: "retry" }
   /** Signed out. Keep everything and stop. */
   | { action: "signed_out" }
+  /** Someone else is signed in now. Keep everything as it is (it is not theirs) and stop. */
+  | { action: "other_person" }
   /** The server will never accept it. Mark it refused and carry on. */
   | { action: "refuse"; refusal: Refusal };
 
@@ -57,6 +61,7 @@ export function decide(result: SendResult): Decision {
   if (status < 400) return { action: "retry" };
   const code = typeof result.error?.code === "string" ? result.error.code : "";
   if (status === 409 && ALREADY_HAVE_IT.has(code)) return { action: "sent" };
+  if (status === 409 && code === OTHER_PERSON) return { action: "other_person" };
   const message =
     typeof result.error?.message === "string" && result.error.message.trim() !== ""
       ? result.error.message

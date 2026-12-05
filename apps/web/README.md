@@ -83,6 +83,11 @@ What the wrapper has already done when your handler runs:
    anything that is not JSON (415). Screens use `apiPost`, which sends JSON.
 3. Found the signed-in person and their shop (401 signed out, 409 no shop).
 4. Applied the rate limits (429 with Retry-After).
+   A call that says whose it is (`X-Benchbook-Person`, `X-Benchbook-Shop`,
+   from `src/lib/written-by.ts`; the phone's outbox and the kept-jobs refresh
+   send them) and names someone other than the signed-in person, or another
+   shop, is refused here with 409 `other_person`, before the body is read and
+   before an Idempotency-Key is replayed. A call without them is not checked.
 5. Read the body within 16 KB (413 if larger; `maxBodyBytes` to change it)
    and parsed body, query and params with your schemas (400 with a plain
    message per field).
@@ -582,7 +587,21 @@ page that works from what the phone already holds, and a small service worker
 - Who it belongs to: the phone's `profile` store holds one row (user id, shop
   id, email, the jobs). `/timer` shows only that person. It is replaced when
   another person opens the app and removed on Sign out, on the sign-in and
-  goodbye pages, and when the server says 401 or answers for a different email.
+  goodbye pages, and when the server says 401 or that someone else is signed in.
+- With signal, `/timer` shows nothing kept and sends nothing until the server
+  has said who is signed in: it asks for the job list as the kept person
+  (`refreshKeptJobs`, which sends `X-Benchbook-Person` and `X-Benchbook-Shop`).
+  The same person: their timer, and their entries are sent. Someone else
+  (409 `other_person`) or nobody (401): the kept profile is forgotten and the
+  page says so, and that person's waiting entries and timer stay on the phone
+  under their own id until they sign in again. No answer within 4 seconds
+  counts as no signal. With no signal the page shows the last signed-in
+  person's timer as before and saves under their id, but sends nothing until
+  the server has said that person is signed in (`useOutbox({ canSend })`).
+- Every outbox send says whose entry it is, so even a page that gets it wrong
+  (for example an `/app` tab left open from before) cannot have one person's
+  time logged under another person's sign-in: the API answers 409
+  `other_person` and the entry stays on the phone, waiting, for its owner.
   Signing out with entries still waiting asks first: stay signed in, or sign out
   and delete them from this phone (their entries, timer, profile, kept jobs and
   the worker's kept copies).

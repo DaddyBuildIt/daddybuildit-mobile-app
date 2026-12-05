@@ -7,6 +7,7 @@
 import { notifyJobsChanged } from "@/lib/offline/changes";
 import { changesKeptJobs } from "@/lib/offline/kept-jobs";
 import { isGatedAction, PLAN_LIMIT_CODE, planHref } from "./plan";
+import { writtenByHeaders, type WrittenBy } from "./written-by";
 
 export interface ApiFailure {
   code: string;
@@ -27,15 +28,25 @@ const OFFLINE: ApiFailure = {
   message: "We could not reach Benchbook. Check your signal and try again.",
 };
 
+interface CallOptions {
+  idempotencyKey?: string;
+  /**
+   * The person and shop this call was made for (see written-by.ts). The API
+   * refuses it with 409 `other_person` when someone else is signed in now.
+   */
+  writtenBy?: WrittenBy;
+}
+
 async function call<T>(
   method: string,
   path: string,
   body?: unknown,
-  options: { idempotencyKey?: string } = {},
+  options: CallOptions = {},
 ): Promise<ApiResult<T>> {
   const headers: Record<string, string> = { Accept: "application/json" };
   if (method !== "GET") headers["Content-Type"] = "application/json";
   if (options.idempotencyKey) headers["Idempotency-Key"] = options.idempotencyKey;
+  if (options.writtenBy) Object.assign(headers, writtenByHeaders(options.writtenBy));
   let response: Response;
   try {
     response = await fetch(path, {
@@ -83,9 +94,10 @@ function sendToPlanIfLimited(code: string, body: unknown): void {
   window.location.assign(planHref(isGatedAction(action) ? action : undefined));
 }
 
-export const apiGet = <T>(path: string) => call<T>("GET", path);
+export const apiGet = <T>(path: string, options?: Pick<CallOptions, "writtenBy">) =>
+  call<T>("GET", path, undefined, options);
 
-export const apiPost = <T>(path: string, body?: unknown, options?: { idempotencyKey?: string }) =>
+export const apiPost = <T>(path: string, body?: unknown, options?: CallOptions) =>
   call<T>("POST", path, body, options);
 
 export const apiPut = <T>(path: string, body?: unknown, options?: { idempotencyKey?: string }) =>

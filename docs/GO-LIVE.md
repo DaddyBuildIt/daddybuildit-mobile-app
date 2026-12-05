@@ -335,7 +335,7 @@ a server that holds real data).
 
 From `docs/BUILD-PLAN.md`, as it stood at the end of 2026-12-05. The first
 table is what is still open. The second is what was closed that day, so you
-can see it was not dropped. The last five open rows, and the last three closed
+can see it was not dropped. The last four open rows, and the last four closed
 rows, come from the senior check on 2026-12-05 (`docs/DECISIONS.md`, its last
 rows).
 
@@ -352,7 +352,6 @@ rows).
 | `packages/db/src/migrate.ts` finds its folder in a way the web build cannot bundle; a small build-time loader in `apps/web/scripts` works around it                                                         | Claude changes `migrate.ts` so no workaround is needed, then removes the loader. Low risk and not blocking.                                                                                               |
 | The customer's copy of a quote (`app.public_quotes`) is not frozen: the app's role can delete it and write different lines, and can turn a turned-off link back on or extend it. No route does either today | A migration that refuses changes and deletes of that copy except while a shop is deleted, and takes delete away from the app's role. Claude writes it, with tests. Should fix before the first real shop. |
 | Sign-in codes have no daily cap per address: 5 codes an hour with 5 tries each lets someone guess 25 times an hour, from many addresses, for as long as they like                                           | A daily cap per address (for example 20 codes a day), counted in the database. Claude adds it with tests.                                                                                                 |
-| The timer page can send one person's waiting entries with the next person's sign-in, if the first person's session ran out without signing out on a shared phone                                            | The timer page waits for the sign-in check before it sends anything, and keeps entries of anyone else for that person. Claude fixes it.                                                                   |
 | The mail outbox is never emptied, and the data export says it does not exist for a real shop, which is no longer true                                                                                       | A rule for how long mail is kept (for example 30 days) and the export's wording. Claude writes it; you choose the length.                                                                                 |
 | The settings accept `BB_TEST_HOOKS=1` with `NODE_ENV=production` on the in-process database, which would show everyone's sign-in codes if a copy were ever hosted that way                                  | Refuse the test hooks unless the address in `APP_URL` is this machine. Claude adds it with a test.                                                                                                        |
 
@@ -368,3 +367,4 @@ rows).
 | Small database follow-ups: idempotency key age index, same work for every wrong code, receipt photo records its job | Migration 0008 (`idempotency_keys_org_created_idx`, `auth_verify_code`, `files.job_id`).                      |
 | A change waiting on the customer more than 5 days got no nudge                                                      | It is a follow-up of its own kind on Today and Your numbers (`computeChangeFollowUps`).                       |
 | Deleting a shop left its people's mail and its receipt photos' bytes behind                                         | Senior check: migration 0009 removes the mail; the delete route removes the files after the deletion commits. |
+| The timer page could send one person's waiting entries under the next person's sign-in                              | It sends nothing until the server says who is signed in; the server refuses anyone else's entry.              |
