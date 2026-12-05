@@ -107,7 +107,7 @@ function isEngineError(value: unknown): value is EngineError;
 | `code`                | When                                                                              |
 | --------------------- | --------------------------------------------------------------------------------- |
 | `INVALID_INPUT`       | Not the right shape: not an object, not a list, a whole number that is not whole  |
-| `MISSING_FIELD`       | A field the engine needs is `undefined` or `null`                                 |
+| `MISSING_FIELD`       | A field the engine needs is `undefined` or `null`, or a hole in a list            |
 | `NOT_A_NUMBER`        | NaN, Infinity, or a non-number (a number written as text is refused)              |
 | `NEGATIVE_MONEY`      | A money amount below zero (also `"-5"` in `parseMoneyToCents`)                    |
 | `NON_INTEGER_CENTS`   | A money amount that is not whole cents                                            |
@@ -144,7 +144,7 @@ interface WorkingStep {
   value: string;
 }
 type Working = WorkingStep[];
-type StageMinutes = Record<string, number>; // stage key -> minutes, up to 3 places each
+type StageMinutes = Record<string, number>; // a plain object (not a Map): stage key -> minutes, up to 3 places each
 ```
 
 ### `computeShopRate`
@@ -487,6 +487,10 @@ const j = computeJobCheck({
 });
 // j.leftOverPerHourCents 3213, j.leftOverCents 89950, j.beforeOverheadPerHourCents 4588, j.priceToHitCents 257641
 ```
+
+A `ShopRateResult` whose pay share came out at -1 cent (rounding with no pay wanted, see
+[rounding rule 8](#rounding-rules)) counts as $0.00 an hour; any other pay below zero is
+refused.
 
 Working steps: "Card or platform fee", "Overhead for the job", "Left over", "Paid per
 hour", "Before overhead", then "Compared with the pay you wanted" and "Price that pays

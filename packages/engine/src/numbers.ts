@@ -75,7 +75,18 @@ export function requireArray(value: unknown, field: string): unknown[] {
   if (!Array.isArray(value)) {
     throw new EngineError("INVALID_INPUT", `${describe(field)} must be a list.`, field);
   }
-  return value;
+  // Array.from turns a hole ([a, , b]) into undefined, so it is checked like any other entry
+  // instead of being skipped by map.
+  return Array.from(value);
+}
+
+/** An object made with {} or Object.create(null), not a Map or another kind of object. */
+export function requirePlainObject(value: unknown, field: string): Record<string, unknown> {
+  const o = requireObject(value, field);
+  if (Object.prototype.toString.call(o) !== "[object Object]") {
+    throw new EngineError("INVALID_INPUT", `${describe(field)} must be a plain object.`, field);
+  }
+  return o;
 }
 
 export function requireString(value: unknown, field: string): string {
