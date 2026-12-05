@@ -55,13 +55,16 @@ web address, Stripe) needs his yes, because each costs money or an account.
         work, the stage that runs over, how quotes end (won, lost, waiting),
         work booked ahead, and the shop rate checked against the hours really
         logged. Read only, from data the app already holds
-  - [ ] 13b. The same facts where the work happens. Done: this week on
-        Today, quotes to follow up, a customer's history, and the numbers
-        screen in the phone version. Still to build: "jobs like this" in the
-        quote builder, and a warning before a job runs over
-  - [ ] 13c. A few new facts collected with one tap (a new migration): when a
+  - [x] 13b. The same facts where the work happens: this week on Today,
+        quotes to follow up, a customer's history, the numbers screen in the
+        phone version, "jobs like this" in the quote builder, a warning when
+        a stage reaches 80 percent of its quoted time, and a nudge for a
+        change to a job that has waited more than 5 days
+  - [ ] 13c. A few new facts collected with one tap (migration 0008): when a
         customer opened a quote, why a quote was lost, why a job ran over,
-        where a customer came from
+        where a customer came from. Done: the database, the API and the
+        numbers that come from them. Still to build: the screens that ask
+        for and show them, in the app and in the phone version
 - [ ] 14. Plans and paying for the app. Proposed, not decided: free until a
       shop has closed 3 jobs, then one monthly plan. Waits for the owner's
       price and his yes to Stripe
@@ -172,8 +175,12 @@ web address, Stripe) needs his yes, because each costs money or an account.
   returns") fails about 1 run in 15 on a busy machine: one saved entry is
   sent and the other still shows as waiting after 10 seconds. It looks like a
   timing race in the outbox's send. To find and fix, not to loosen.
-- A change to a job that has waited on the customer for more than 5 days
-  gets no nudge yet (waiting quotes do).
+- Done 2026-12-05: a change to a job that has waited on the customer for
+  more than 5 days is now a follow-up of its own, on Today and the numbers
+  screen.
+- The maker opening their own quote link counts as the customer opening it.
+- A receipt photo from before migration 0008 has no job on it, so it counts
+  toward a job's photo limit only once it is attached to an expense.
 - The phone version has no way to mark a quote lost, so its numbers screen
   shows no lost count and no win rate.
 - `server/jobs/store.ts` and `server/jobs/change-orders.ts` import each
