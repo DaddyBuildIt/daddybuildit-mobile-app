@@ -320,3 +320,23 @@ export async function forgetProfile(): Promise<void> {
   });
   notifyOutboxChanged();
 }
+
+/**
+ * Sign-out with "delete them from this phone": removes this person's outbox
+ * items (waiting and refused), their running timer and the kept profile, in one
+ * transaction. Other people's items are left alone. If the phone has no kept
+ * profile or it is another person's, only this person's rows go.
+ */
+export async function deletePersonData(scope: { userId: string; shopId: string }): Promise<void> {
+  await inTransaction<void>([OUTBOX, TIMERS, PROFILE], "readwrite", (tx) => {
+    const outbox = tx.objectStore(OUTBOX);
+    request(outbox.getAll(), (rows) => {
+      for (const row of rows as OutboxItem[]) {
+        if (row.userId === scope.userId && row.shopId === scope.shopId) outbox.delete(row.id);
+      }
+    });
+    tx.objectStore(TIMERS).delete(timerKey(scope.userId, scope.shopId));
+    tx.objectStore(PROFILE).delete(PROFILE_KEY);
+  });
+  notifyOutboxChanged();
+}

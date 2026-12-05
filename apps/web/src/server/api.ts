@@ -358,6 +358,11 @@ type RouteHandler = (
 ) => Promise<Response>;
 
 const DEFAULT_MAX_BODY = 16 * 1024;
+/** A shop's Idempotency-Keys older than this many days are removed (a repeat that late is not expected). */
+export const IDEMPOTENCY_KEEP_DAYS = 5;
+/** At most this many old keys are removed each time a new key is stored, so a write stays small. */
+export const IDEMPOTENCY_KEYS_PER_SWEEP = 25;
+
 const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,200}$/;
 
 /** A path safe to log: long parts (which could be tokens) are hidden. */
@@ -598,6 +603,16 @@ async function idempotent(
           `insert into app.idempotency_keys (org_id, key, request_fingerprint, response_status, response_body)
            values ($1, $2, $3, $4, $5::jsonb)`,
           [shop.shop.id, key, fingerprint, reply.status, JSON.stringify(keep ?? null)],
+        );
+        // Lazy clean-up: a few of this shop's old keys go each time a new one is stored.
+        await tx.query(
+          `delete from app.idempotency_keys
+            where org_id = $1 and id in (
+              select id from app.idempotency_keys
+               where org_id = $1 and created_at < now() - ($2::int * interval '1 day')
+               order by created_at
+               limit $3)`,
+          [shop.shop.id, IDEMPOTENCY_KEEP_DAYS, IDEMPOTENCY_KEYS_PER_SWEEP],
         );
       }
       return json(reply.status, reply.body, reply.headers);

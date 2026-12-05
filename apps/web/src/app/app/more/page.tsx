@@ -49,7 +49,7 @@ export default async function MorePage() {
           ]}
         />
       </Card>
-      <SignOutButton />
+      <SignOutButton userId={user.id} shopId={shop.id} />
     </>
   );
 }

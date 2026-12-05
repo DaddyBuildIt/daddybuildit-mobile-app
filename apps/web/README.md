@@ -88,7 +88,9 @@ What the wrapper has already done when your handler runs:
    message per field).
 6. With `idempotency`, made sure the call runs once per `Idempotency-Key`:
    a repeat gets the first answer back, the same key with another body gets 409. `"required"` refuses a call with no key: use it for anything the
-   phone resends after losing signal.
+   phone resends after losing signal. Each time a new key is stored, up to
+   `IDEMPOTENCY_KEYS_PER_SWEEP` (25) of the shop's keys older than
+   `IDEMPOTENCY_KEEP_DAYS` (5) are deleted in the same transaction.
 
 Every answer is JSON with `Cache-Control: no-store`, except a file to save
 (next section).
@@ -342,7 +344,11 @@ Routes (all need a signed-in shop member; another shop's job or file is 404):
   one.
 - `POST /api/v1/jobs/[id]/expenses`, `PATCH` and `DELETE .../expenses/[expenseId]`.
 - `POST /api/v1/jobs/[id]/receipts` takes the raw image bytes (the `raw` option
-  of `api`); `GET /api/v1/files/[id]` gives a photo back.
+  of `api`); `GET /api/v1/files/[id]` gives a photo back. A job holds at most
+  `MAX_RECEIPT_PHOTOS_PER_JOB` (30) photos (409 `receipt_limit`). Each time a
+  photo is added, photos no expense uses that are over 24 hours old are removed
+  (row and bytes, up to 25), even when the answer is that the job is full. Both
+  live in `src/server/storage/receipt-limits.ts`.
 - `POST /api/v1/jobs/[id]/deposit` and `POST /api/v1/jobs/[id]/status`.
 - `POST /api/v1/jobs/[id]/close-out`: see "Close-out and suggestions".
 
@@ -383,14 +389,18 @@ page that works from what the phone already holds, and a small service worker
   to the full app. With nothing kept (never signed in here, or signed out) it
   says so and offers the sign-in link.
 - The jobs list: `RememberJobs` (mounted once in `src/app/app/layout.tsx`)
-  reads `GET /api/v1/jobs` on load, when the signal returns and when the app
-  comes to the front, and saves id, title and stages of every job that is not
+  reads `GET /api/v1/jobs` on load, when the signal returns, when the app
+  comes to the front, right after a job is started or changes state, and every
+  5 minutes while the app is open and in front (`kept-refresh.ts`), and saves id, title and stages of every job that is not
   closed or cancelled (`src/lib/offline/kept-jobs.ts`, `kept-sync.ts`). The
   list answer carries `stages` for this. It also starts the worker.
 - Who it belongs to: the phone's `profile` store holds one row (user id, shop
   id, email, the jobs). `/timer` shows only that person. It is replaced when
   another person opens the app and removed on Sign out, on the sign-in and
   goodbye pages, and when the server says 401 or answers for a different email.
+  Signing out with entries still waiting asks first: stay signed in, or sign out
+  and delete them from this phone (their entries, timer, profile, kept jobs and
+  the worker's kept copies).
   Entries and the timer were already kept per person and shop; they are not
   shown or sent for anyone else.
 - Wording for no signal lives in `src/lib/offline/NoSignalCard.tsx`: what works
@@ -421,6 +431,8 @@ list without a decision row in `docs/DECISIONS.md` and a test.
   `/timer` (so the home screen icon lands on the timer).
 - A kept file: hashed `/_next/static/` files come from the phone first; the
   manifest and icons from the network first.
+- A `{ type: "forget" }` message (sent on a confirmed sign-out): it waits for a
+  refresh in progress, then deletes every kept generation.
 
 **How a release replaces it**
 

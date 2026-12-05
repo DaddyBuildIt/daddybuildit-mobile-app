@@ -23,3 +23,26 @@ export function notifyOutboxChanged(kind: ChangeKind = "other"): void {
     }
   }
 }
+
+/**
+ * A second tiny signal: "a job was started or its state changed", so the jobs
+ * kept for the no-signal timer can be refreshed at once (see kept-refresh.ts).
+ */
+const jobListeners = new Set<() => void>();
+
+export function onJobsChanged(listener: () => void): () => void {
+  jobListeners.add(listener);
+  return () => {
+    jobListeners.delete(listener);
+  };
+}
+
+export function notifyJobsChanged(): void {
+  for (const listener of [...jobListeners]) {
+    try {
+      listener();
+    } catch {
+      // One bad listener must not stop the others.
+    }
+  }
+}

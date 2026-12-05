@@ -30,6 +30,8 @@
  *   - Refreshes run when the worker installs, whenever /timer is opened with
  *     signal, and when the app asks (on load, at most every 5 minutes, and
  *     whenever the signal returns).
+ *   - On sign-out the app sends {type: "forget"}: the worker waits for any
+ *     refresh in progress, then deletes every kept generation.
  *   - Change VERSION when this file's rules change: activating deletes the
  *     caches of every other VERSION.
  */
@@ -271,7 +273,27 @@ self.addEventListener("activate", function (event) {
 self.addEventListener("message", function (event) {
   var data = event.data;
   if (data && data.type === "refresh") event.waitUntil(refreshQuietly(data.force === true));
+  if (data && data.type === "forget") event.waitUntil(forgetAll());
 });
+
+/** Deletes every kept generation (all versions), after a refresh in progress has ended. */
+async function forgetAll() {
+  try {
+    await running;
+  } catch {
+    // A failed refresh left nothing behind.
+  }
+  var names = await caches.keys();
+  await Promise.all(
+    names
+      .filter(function (name) {
+        return name.indexOf(PREFIX) === 0;
+      })
+      .map(function (name) {
+        return caches.delete(name);
+      }),
+  );
+}
 
 self.addEventListener("fetch", function (event) {
   var kind = route(event.request, self.location.origin);

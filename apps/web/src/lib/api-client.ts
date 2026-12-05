@@ -4,6 +4,9 @@
  * API's plain error, never a thrown error for a refused request.
  */
 
+import { notifyJobsChanged } from "@/lib/offline/changes";
+import { changesKeptJobs } from "@/lib/offline/kept-jobs";
+
 export interface ApiFailure {
   code: string;
   message: string;
@@ -50,7 +53,11 @@ async function call<T>(
   } catch {
     // Not JSON: treated as an error below.
   }
-  if (response.ok) return { ok: true, status: response.status, data: data as T };
+  if (response.ok) {
+    // A job started or changed: the jobs kept for the no-signal timer need a refresh.
+    if (changesKeptJobs(method, path)) notifyJobsChanged();
+    return { ok: true, status: response.status, data: data as T };
+  }
   const error = (data as { error?: ApiFailure } | null)?.error;
   return {
     ok: false,

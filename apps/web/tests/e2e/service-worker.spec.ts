@@ -225,6 +225,9 @@ test.describe("one phone, more than one person", () => {
     await expect(page.getByRole("link", { name: "Sign in" })).toHaveAttribute("href", "/sign-in");
     await expect(page.getByRole("button", { name: "Start the timer" })).toHaveCount(0);
     await waitForNoProfile(page);
+    // Signing out deleted the worker's kept copies; opening /timer with signal keeps the
+    // (public, same for everyone) page again. Only then does the phone lose its signal.
+    await waitForKept(page);
 
     const fresh = await offlinePage(context);
     await fresh.goto("/timer");

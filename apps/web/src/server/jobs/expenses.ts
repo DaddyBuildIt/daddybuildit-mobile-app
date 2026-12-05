@@ -7,6 +7,12 @@ import { recordEvent } from "@/server/events";
 import { getFileStore } from "@/server/storage/file-store";
 import { sniffImage } from "@/server/storage/images";
 import { receiptPath } from "@/server/storage/local-disk";
+import {
+  MAX_RECEIPT_PHOTOS_PER_JOB,
+  receiptLimitMessage,
+  receiptPhotosCounted,
+  sweepUnusedReceipts,
+} from "@/server/storage/receipt-limits";
 import { jobNotFound, lockJob, requireWorkable } from "./store";
 
 /**
@@ -215,6 +221,8 @@ export async function addReceipt(
 ): Promise<string> {
   const fileId = randomUUID();
   const written: { path: string | null } = { path: null };
+  let swept: string[] = [];
+  let full = false;
   try {
     await run(async (tx) => {
       const job = await lockJob(tx, shopId, jobId);
@@ -225,6 +233,13 @@ export async function addReceipt(
       }
       const image = sniffImage(bytes);
       if (!image) throw new NotAnImage();
+      // Photos nobody attached to an expense, a day old, go first. When the job is full the
+      // answer is sent after this transaction commits, so the clean-up is kept.
+      swept = await sweepUnusedReceipts(tx, shopId);
+      if ((await receiptPhotosCounted(tx, shopId, jobId)) >= MAX_RECEIPT_PHOTOS_PER_JOB) {
+        full = true;
+        return;
+      }
       const where = receiptPath(shopId, fileId, image.ext);
       await tx.query(
         `insert into app.files (id, org_id, kind, storage_path, content_type, size_bytes)
@@ -239,6 +254,11 @@ export async function addReceipt(
     // The row rolled back with the transaction; take away any bytes that were written.
     await removeBytes(written.path);
     throw error;
+  }
+  // Committed: the swept rows are gone for good, so their bytes can go too.
+  for (const path of swept) await removeBytes(path);
+  if (full) {
+    throw new ApiError(409, "receipt_limit", receiptLimitMessage(MAX_RECEIPT_PHOTOS_PER_JOB));
   }
   return fileId;
 }

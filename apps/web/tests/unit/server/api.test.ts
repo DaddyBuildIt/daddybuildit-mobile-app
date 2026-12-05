@@ -10,6 +10,8 @@ import {
   clientAddress,
   created,
   FileReply,
+  IDEMPOTENCY_KEEP_DAYS,
+  IDEMPOTENCY_KEYS_PER_SWEEP,
   isSameOrigin,
 } from "@/server/api";
 import { setRateLimiterForTests, type RateLimiter, type Rule } from "@/server/rate-limit";
@@ -408,6 +410,58 @@ describe("Idempotency-Key", () => {
       headers: { "idempotency-key": "a-good-key-123" },
     });
     expect(ok.status).toBe(201);
+  });
+
+  describe("old keys are removed, a few at a time, when a new key is stored", () => {
+    const keyRows = async (like: string) =>
+      (
+        await db.query<{ key: string }>(
+          "select key from app.idempotency_keys where key like $1 order by key",
+          [like],
+        )
+      ).rows.map((r) => r.key);
+    const add = (key: string) =>
+      call(addCustomer, "/api/v1/customers", {
+        token: ownerToken,
+        body: { name: `Sweep ${key}` },
+        headers: { "idempotency-key": key },
+      });
+    const backdate = (key: string, days: number) =>
+      db.query(
+        "update app.idempotency_keys set created_at = now() - ($2::int * interval '1 day') where key = $1",
+        [key, days],
+      );
+
+    it("an old key goes, a fresh one stays and still answers a repeat", async () => {
+      expect((await add("sweep-old-0001")).status).toBe(201);
+      expect((await add("sweep-fresh-0001")).status).toBe(201);
+      await backdate("sweep-old-0001", IDEMPOTENCY_KEEP_DAYS + 1);
+      await backdate("sweep-fresh-0001", IDEMPOTENCY_KEEP_DAYS - 1);
+      expect((await add("sweep-trigger-0001")).status).toBe(201);
+
+      expect(await keyRows("sweep-%")).toEqual(["sweep-fresh-0001", "sweep-trigger-0001"]);
+      const repeat = await add("sweep-fresh-0001");
+      expect(repeat.status).toBe(201);
+      expect(repeat.headers.get("idempotent-replayed")).toBe("true");
+      // An old key repeated after it went simply runs again (the same as a new request).
+      const again = await add("sweep-old-0001");
+      expect(again.headers.get("idempotent-replayed")).toBeNull();
+    });
+
+    it("removes only a small batch each time", async () => {
+      await db.query(
+        `insert into app.idempotency_keys (org_id, key, request_fingerprint, response_status, response_body, created_at)
+         select org_id, 'batch-' || g, repeat('a', 64), 201, '{}'::jsonb, now() - interval '30 days'
+           from (select distinct org_id from app.customers where name like 'Sweep %' limit 1) o
+          cross join generate_series(1, $1::int) g`,
+        [IDEMPOTENCY_KEYS_PER_SWEEP + 5],
+      );
+      expect(await keyRows("batch-%")).toHaveLength(IDEMPOTENCY_KEYS_PER_SWEEP + 5);
+      await add("sweep-batch-0001");
+      expect(await keyRows("batch-%")).toHaveLength(5);
+      await add("sweep-batch-0002");
+      expect(await keyRows("batch-%")).toHaveLength(0);
+    });
   });
 });
 
