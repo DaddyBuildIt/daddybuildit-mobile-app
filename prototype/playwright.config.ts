@@ -15,8 +15,10 @@ function chromiumPath(): string | undefined {
   return existsSync(fallback) && !process.env.CI ? fallback : undefined;
 }
 
-// Not 3200: that is the web app.
-const PORT = 3210;
+// Not 3200: that is the web app. BB_PROTO_E2E_PORT picks another port, for when a
+// second checkout on this machine is running these tests at the same time (they
+// would otherwise share one server, and so test each other's files).
+const PORT = Number(process.env.BB_PROTO_E2E_PORT ?? 3210);
 const baseURL = `http://127.0.0.1:${PORT}`;
 const executablePath = chromiumPath();
 

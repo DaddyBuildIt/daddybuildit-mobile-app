@@ -44,7 +44,7 @@ web address, Stripe) needs his yes, because each costs money or an account.
       the app must be "much more complete and excellent" in how data is
       collected, processed and made valuable. Plain arithmetic over the shop's
       own records, worked in `packages/engine`. No AI, nothing pooled across shops
-  - [ ] 13a. Shop numbers: what an hour really paid over time and by kind of
+  - [x] 13a. Shop numbers: what an hour really paid over time and by kind of
         work, the stage that runs over, how quotes end (won, lost, waiting),
         work booked ahead, and the shop rate checked against the hours really
         logged. Read only, from data the app already holds
@@ -57,6 +57,12 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [ ] 14. Plans and paying for the app. Proposed, not decided: free until a
       shop has closed 3 jobs, then one monthly plan. Waits for the owner's
       price and his yes to Stripe
+  - [x] 14a. The free limit, built as settings and switched off: the Plan
+        screen, where a shop stands against the free jobs, and the refusal a
+        shop would get at the limit. Nothing is limited and nothing is
+        charged until the owner turns it on
+  - [ ] 14b. Paying, in Stripe test mode first. Waits for the owner's price
+        and his yes
 - [ ] 15. PARKED by the owner on 2026-12-05 ("NO keep the mobile app"): the
       website front door. Not started, and not to be started unless he asks.
       The mobile app is the product. The idea, kept for the record: the app
