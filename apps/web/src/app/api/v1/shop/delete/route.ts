@@ -2,6 +2,7 @@ import { z } from "zod";
 import { api, ApiError, Reply } from "@/server/api";
 import { clearedSessionCookie, signOut } from "@/server/auth";
 import { resolveShop } from "@/server/context";
+import { removeBytes } from "@/server/jobs/expenses";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +14,9 @@ const normalize = (text: string) => text.trim().replace(/\s+/g, " ").toLowerCase
  * Owners only. The typed name must match the shop's name (spaces and capital
  * letters do not matter). Calls the database's `delete_shop`, which removes
  * every row of the shop and the people who belonged to no other shop (their
- * sessions go with them). Then the session is ended and its cookie cleared.
+ * sessions go with them). Once that has committed, the bytes of the shop's
+ * stored files (receipt photos) are removed from the file store. Then the
+ * session is ended and its cookie cleared.
  *
  * Uses `auth: "user"` rather than "shop" only because it needs the session
  * token to end the session; the shop and role are still read on the server.
@@ -44,7 +47,17 @@ export const POST = api.post({
         { shopNameTyped: "That is not the shop's name." },
       );
     }
-    await ctx.run((tx) => tx.query("select app.delete_shop($1)", [ctx.shop.id]));
+    const stored = await ctx.run(async (tx) => {
+      // Where the shop's files (receipt photos) are kept, read before their rows go.
+      const files = await tx.query<{ storage_path: string }>(
+        "select storage_path from app.files where org_id = $1",
+        [ctx.shop.id],
+      );
+      await tx.query("select app.delete_shop($1)", [ctx.shop.id]);
+      return files.rows.map((f) => f.storage_path);
+    });
+    // Committed: the rows are gone for good, so the files' bytes go too.
+    for (const path of stored) await removeBytes(path);
     await signOut(token); // already gone if the person had no other shop; harmless then
     return new Reply(200, { deleted: true }, [["Set-Cookie", clearedSessionCookie()]]);
   },

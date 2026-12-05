@@ -7,6 +7,7 @@ import { GET as me } from "@/app/api/v1/me/route";
 import { POST as deleteShop } from "@/app/api/v1/shop/delete/route";
 import { buildExport } from "@/server/export";
 import { INCLUDED, KNOWN_TABLES, LEFT_OUT } from "@/server/export-tables";
+import { setFileStoreForTests } from "@/server/storage/file-store";
 import { call, signIn, startServer, stopServer } from "./harness";
 
 let db: DbConnection;
@@ -369,9 +370,39 @@ describe("deleting the shop", () => {
     const eventsA = (await everythingOf(demo.shopA.orgId)).events!;
     expect(eventsA.length).toBeGreaterThan(0);
 
+    // The stored files (receipt photos) of each shop, and a store that records what it removes.
+    const pathsOf = async (orgId: string) =>
+      (
+        await db.query<{ storage_path: string }>(
+          "select storage_path from app.files where org_id = $1",
+          [orgId],
+        )
+      ).rows
+        .map((r) => r.storage_path)
+        .sort();
+    const filesA = await pathsOf(demo.shopA.orgId);
+    const filesB = await pathsOf(demo.shopB.orgId);
+    expect(filesA.length).toBeGreaterThan(0);
+    const removed: string[] = [];
+    setFileStoreForTests({
+      put: async () => {},
+      get: async () => null,
+      delete: async (p: string) => {
+        removed.push(p);
+      },
+    });
+
     // The name matches without regard to capitals or extra spaces.
-    const res = await del(owner, `  ${demo.shopA.name.toUpperCase()} `);
+    let res: Response;
+    try {
+      res = await del(owner, `  ${demo.shopA.name.toUpperCase()} `);
+    } finally {
+      setFileStoreForTests(undefined);
+    }
     expect(res.status).toBe(200);
+    // The files' bytes go with their rows: every one of shop A's, none of shop B's.
+    expect([...removed].sort()).toEqual(filesA);
+    expect(removed.filter((p) => filesB.includes(p))).toEqual([]);
     expect(await json(res)).toEqual({ deleted: true });
     expect(res.headers.get("set-cookie")).toMatch(/bb_session=;.*Max-Age=0/);
 

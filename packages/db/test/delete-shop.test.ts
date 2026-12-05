@@ -86,6 +86,23 @@ describe("deleting a shop", () => {
       ]),
     ).toBe(1);
 
+    // Mail written for each person (the outbox is the only mail mode, also with a real
+    // database). The address and the message are personal data and must go with the person.
+    const memberEmail = (
+      await one<{ email: string }>(db, "select email from app.users where id = $1", [
+        seed.shopA.memberId,
+      ])
+    ).email;
+    await withAuth(db, async (tx) => {
+      for (const to of [seed.shopA.ownerEmail, memberEmail, seed.shopB.ownerEmail]) {
+        await tx.query("select app.outbox_add($1, 'A message', 'Hello', 'sign_in_code')", [to]);
+      }
+    });
+    const mailTo = (to: string) =>
+      count(db, "select count(*) as n from app.email_outbox where to_email = $1", [to]);
+    const mailToB = await mailTo(seed.shopB.ownerEmail);
+    expect(await mailTo(seed.shopA.ownerEmail)).toBeGreaterThan(0);
+
     await withUser(db, seed.shopA.ownerId, (tx) => tx.query("select app.delete_shop($1)", [a]));
 
     for (const t of await shopTables(db)) {
@@ -123,6 +140,10 @@ describe("deleting a shop", () => {
         seed.shopA.ownerEmail,
       ]),
     ).toBe(0);
+    // ...and with the mail written to them. Mail to a person who stays is kept.
+    expect(await mailTo(seed.shopA.ownerEmail)).toBe(0);
+    expect(await mailTo(memberEmail)).toBe(0);
+    expect(await mailTo(seed.shopB.ownerEmail)).toBe(mailToB);
     expect(
       await count(db, "select count(*) as n from app.users where id = $1", [seed.shopB.ownerId]),
     ).toBe(1);
