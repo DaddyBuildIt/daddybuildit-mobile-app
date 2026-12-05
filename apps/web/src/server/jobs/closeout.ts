@@ -1,6 +1,6 @@
 import "server-only";
 import type { Db } from "@benchbook/db";
-import { ENGINE_VERSION } from "@benchbook/engine";
+import { ENGINE_VERSION, type OverReason } from "@benchbook/engine";
 import type { CloseoutSnapshot, CloseoutView } from "@/lib/closeout";
 import { ApiError } from "@/server/api";
 import { recordEvent } from "@/server/events";
@@ -33,11 +33,16 @@ import { jobNotFound, lockJob } from "./store";
  * write one `closeouts` row (the frozen snapshot); set the job to `closed`;
  * record an event with numbers and short codes only; then offer suggestions
  * for the quote's kind of work.
+ *
+ * `overReason`, when the maker gave one, is written in the same row and is
+ * frozen with it (the shop has no update on close-outs). It is stored whether
+ * or not the job ran over; the shop numbers count it only for a job that did.
  */
 export async function closeOutJob(
   tx: Db,
   shopId: string,
   jobId: string,
+  overReason: OverReason | null = null,
 ): Promise<{ created: boolean; closeout: CloseoutView; kindId: string | null }> {
   const quoteOf = await tx.query<{ quote_id: string }>(
     "select quote_id from app.jobs where id = $1 and org_id = $2",
@@ -95,8 +100,9 @@ export async function closeOutJob(
   const perHour = numbers.closeout.profitPerHourCents ?? 0;
   await tx.query(
     `insert into app.closeouts
-       (org_id, job_id, snapshot, price_cents, actual_cost_cents, profit_per_hour_cents, engine_version)
-     values ($1, $2, $3::jsonb, $4, $5, $6, $7)`,
+       (org_id, job_id, snapshot, price_cents, actual_cost_cents, profit_per_hour_cents,
+        engine_version, over_reason)
+     values ($1, $2, $3::jsonb, $4, $5, $6, $7, $8)`,
     [
       shopId,
       jobId,
@@ -105,6 +111,7 @@ export async function closeOutJob(
       numbers.actualCostCents,
       perHour,
       ENGINE_VERSION,
+      overReason,
     ],
   );
   await tx.query("update app.jobs set status = 'closed' where id = $1 and org_id = $2", [
@@ -120,6 +127,7 @@ export async function closeOutJob(
     actual_minutes: numbers.closeout.totalActualMinutes,
     stage_count: numbers.closeout.stages.length,
     has_kind: kindId !== null,
+    has_over_reason: overReason !== null,
     suggestions_offered: suggestions?.offered ?? 0,
     engine_version: ENGINE_VERSION,
   });

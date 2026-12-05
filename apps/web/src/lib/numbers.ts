@@ -2,8 +2,11 @@ import type {
   ChangeFollowUp,
   ClosedJobsResult,
   FollowUp,
+  LostReasonsResult,
+  OverReasonsResult,
   QuoteOutcomesResult,
   ShopRateCheckResult,
+  SourceWinsResult,
   VersusRate,
   WorkBookedResult,
 } from "@benchbook/engine";
@@ -89,6 +92,12 @@ export interface NumbersView {
   shopRateCheck: ShopRateCheckView;
   /** How many weeks of logged time the work-booked pace and the rate check look at. */
   weeks: { pace: number; rateCheck: number };
+  /** Quotes lost in the period, by why the customer said no. */
+  lostReasons: LostReasonsResult;
+  /** Jobs closed in the period that ran over, by why, with the minutes over. */
+  overReasons: OverReasonsResult;
+  /** Won value and win rate in the period, by where the customer came from. */
+  sources: SourceWinsResult;
 }
 
 /** "2026-11" as "Nov 2026". Months come from the server in the shop's time zone. */

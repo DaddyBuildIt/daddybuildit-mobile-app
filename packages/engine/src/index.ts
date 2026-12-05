@@ -128,6 +128,26 @@ export {
   type WatchedJob,
 } from "./insights-watch";
 export {
+  computeLostReasons,
+  computeOverReasons,
+  computeWinsBySource,
+  CUSTOMER_SOURCES,
+  LOST_REASONS,
+  OVER_REASONS,
+  type CustomerSource,
+  type LostQuoteFigures,
+  type LostReason,
+  type LostReasonsResult,
+  type OverCount,
+  type OverJobFigures,
+  type OverReason,
+  type OverReasonsResult,
+  type ReasonCount,
+  type SourceOutcome,
+  type SourceQuoteFigures,
+  type SourceWinsResult,
+} from "./insights-reasons";
+export {
   computeCustomerHistory,
   type CustomerHistoryInput,
   type CustomerHistoryResult,

@@ -373,20 +373,24 @@ async function buildShop(db: Db, plan: ShopPlan): Promise<DemoShop> {
       ],
     );
     const customerIds: string[] = [];
-    for (const c of plan.customers) {
+    // Where each customer came from (migration 0008); the last one has none, as the maker may leave it.
+    const sources = ["word_of_mouth", "website", null];
+    for (const [i, c] of plan.customers.entries()) {
       const row = await one<{ id: string }>(
         tx,
-        "insert into app.customers (org_id, name, email, phone, note) values ($1, $2, $3, $4, $5) returning id",
-        [plan.orgId, c.name, c.email, c.phone, c.note],
+        "insert into app.customers (org_id, name, email, phone, note, source) values ($1, $2, $3, $4, $5, $6) returning id",
+        [
+          plan.orgId,
+          c.name,
+          c.email,
+          c.phone,
+          c.note,
+          i === plan.customers.length - 1 ? null : sources[i % 2],
+        ],
       );
       customerIds.push(row.id);
     }
     const slug = plan.orgId.slice(0, 8);
-    const receipt = await one<{ id: string }>(
-      tx,
-      "insert into app.files (org_id, kind, storage_path, content_type, size_bytes) values ($1, 'receipt', $2, 'image/jpeg', 182044) returning id",
-      [plan.orgId, `demo/${slug}/receipts/lumber-yard.jpg`],
-    );
     const exportFile = await one<{ id: string }>(
       tx,
       "insert into app.files (org_id, kind, storage_path, content_type, size_bytes) values ($1, 'export', $2, 'application/zip', 40960) returning id",
@@ -401,7 +405,7 @@ async function buildShop(db: Db, plan: ShopPlan): Promise<DemoShop> {
       rateCents: rate.rate_cents,
       jobTypeId: jobType.id,
       customerIds,
-      receiptFileId: receipt.id,
+      slug,
       exportFileId: exportFile.id,
       paymentLink: shop.payment_link,
       depositPercent: Number(shop.default_deposit_percent),
@@ -519,8 +523,8 @@ async function buildShop(db: Db, plan: ShopPlan): Promise<DemoShop> {
       );
       const actualCost = materials + 9000;
       await tx.query(
-        `insert into app.closeouts (org_id, job_id, snapshot, price_cents, actual_cost_cents, profit_per_hour_cents, engine_version, closed_at)
-         values ($1, $2, $3::jsonb, $4, $5, $6, $7, now() - interval '18 days')`,
+        `insert into app.closeouts (org_id, job_id, snapshot, price_cents, actual_cost_cents, profit_per_hour_cents, engine_version, closed_at, over_reason)
+         values ($1, $2, $3::jsonb, $4, $5, $6, $7, now() - interval '18 days', $8)`,
         [
           plan.orgId,
           job.jobId,
@@ -533,6 +537,8 @@ async function buildShop(db: Db, plan: ShopPlan): Promise<DemoShop> {
           actualCost,
           Math.round(((job.priced.priceCents - actualCost) * 60) / actualMinutes),
           DEMO_ENGINE_VERSION,
+          // Finish always ran long; the maker said why on every other job (migration 0008).
+          i % 2 === 0 ? "underestimated" : null,
         ],
       );
       await tx.query(
@@ -586,9 +592,15 @@ async function buildShop(db: Db, plan: ShopPlan): Promise<DemoShop> {
       [plan.orgId, wrongId, fixed.id],
     );
     ids.push(fixed.id);
+    // The receipt photo records the job it was added to (migration 0008).
+    const receipt = await one<{ id: string }>(
+      tx,
+      "insert into app.files (org_id, kind, storage_path, content_type, size_bytes, job_id) values ($1, 'receipt', $2, 'image/jpeg', 182044, $3) returning id",
+      [plan.orgId, `demo/${setup.slug}/receipts/lumber-yard.jpg`, open.jobId],
+    );
     await tx.query(
       "insert into app.expenses (org_id, job_id, kind, name, amount_cents, receipt_file_id) values ($1, $2, 'material', 'Walnut from the lumber yard', 98400, $3)",
-      [plan.orgId, open.jobId, setup.receiptFileId],
+      [plan.orgId, open.jobId, receipt.id],
     );
     await tx.query("insert into app.events (org_id, name) values ($1, 'receipt_added')", [
       plan.orgId,

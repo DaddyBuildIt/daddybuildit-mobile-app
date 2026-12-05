@@ -7,6 +7,7 @@ import {
   rawEstimate,
   sumCents,
   type JobCheckResult,
+  type OverReason,
   type StageMinutes,
 } from "@benchbook/engine";
 import { readSnapshot, type CloseoutView, type JobNumbers } from "@/lib/closeout";
@@ -180,9 +181,10 @@ export async function readCloseout(
     profit_per_hour_cents: number;
     engine_version: string;
     closed_at: Date;
+    over_reason: OverReason | null;
   }>(
     `select id, snapshot, price_cents, actual_cost_cents, profit_per_hour_cents, engine_version,
-            closed_at
+            closed_at, over_reason
        from app.closeouts where org_id = $1 and job_id = $2`,
     [shopId, jobId],
   );
@@ -198,5 +200,6 @@ export async function readCloseout(
     // The column holds 0 when no time was logged; the snapshot keeps the truth (null).
     profitPerHourCents: snapshot ? snapshot.closeout.profitPerHourCents : row.profit_per_hour_cents,
     snapshot,
+    overReason: row.over_reason,
   };
 }

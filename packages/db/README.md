@@ -221,7 +221,11 @@ app.auth_verify_code(p_email text, p_code_hash text, p_session_token_hash text, 
                  has_shop boolean, attempts_left integer)
 ```
 
-Always one row. Checks the newest unused code for the address.
+Always one row. Checks the newest unused code for the address. Since 0008 it
+takes the same steps whether or not a live code exists (one locked look-up of
+the newest unused code, one comparison, one update by id, which matches no row
+when there is none), so the time it takes does not tell whether an address
+has a code waiting. The answers are the same as before.
 
 | status      | Meaning                                                                                                   | Filled                                         |
 | ----------- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------- |
@@ -282,7 +286,10 @@ would). For a change to a job (migration 0007), `change_reason` is the maker's
 reason and `earlier_total_cents` the total of the version the job had when the
 change started; both are null for a first quote. `lines` is an array of
 `{ description, quantity?, unit?, amount_cents? }`. Reading records a
-`quote_viewed` event for the shop with `{ "version_no": n }`.
+`quote_viewed` event for the shop with `{ "version_no": n }`, and (since 0008)
+marks the link opened: `first_opened_at` once, `last_opened_at` and
+`times_opened` every time. A wrong, expired or revoked link marks nothing. The
+answer itself did not change, and the marking writes no audit row.
 
 ```sql
 app.approve_public_quote(p_token_hash text, p_fingerprint text, p_typed_name text,
@@ -382,34 +389,35 @@ once the shop row is gone. No audit rows are written for the deleted shop.
 Trigger functions (`touch_updated_at`, `stamp_user`, `check_time_zone`,
 `rate_settings_before_insert`, `quote_versions_before_insert`,
 `quote_versions_frozen`, `quote_lines_frozen`, `require_sent_version`,
-`public_quotes_check`, `time_entries_guard`, `audit_row`) are executable by
+`public_quotes_check`, `time_entries_guard`, `audit_row`,
+`share_links_start_unopened`) are executable by
 no application role; triggers fire without that privilege.
 
 ## Rules the database enforces
 
 These hold for every role, whatever the app does.
 
-| Rule                                                                                                                                                                                                                                                                                                                | Where                                                                | Error                                                               |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------- |
-| A sent quote version (`sent_at` set) can never be updated or deleted, including `sent_at` itself. Deleting its quote fails too.                                                                                                                                                                                     | trigger `quote_versions_frozen`                                      | `BB001`                                                             |
-| Lines of a sent version cannot be added, changed or deleted.                                                                                                                                                                                                                                                        | trigger `quote_lines_frozen`                                         | `BB001`                                                             |
-| A job and a share link can only point at a sent version.                                                                                                                                                                                                                                                            | trigger `require_sent_version`                                       | `BB002`                                                             |
-| The customer's copy of a change to a job carries that change's reason and the total of the version it started from; no other copy carries them.                                                                                                                                                                     | trigger `public_quotes_check`                                        | `BB003`                                                             |
-| A change to a job starts open, from the job's own version, on a job that is not closed or cancelled; one open change per job; the only update is open to approved (a sent version only) or open to dropped, once.                                                                                                   | trigger `change_orders_guard`, unique index `change_orders_one_open` | `BB006`, `23505`                                                    |
-| A link can never point at the version of a dropped change.                                                                                                                                                                                                                                                          | trigger `share_links_not_dropped`                                    | `BB005`                                                             |
-| A job's version changes only to the version of its own approved change that started from the version it had; a job with an open change cannot be closed or cancelled.                                                                                                                                               | trigger `jobs_change_guard`                                          | `BB007`                                                             |
-| The customer's copy can only point at a sent version and must equal its fingerprint, price (`total_cents`) and deposit.                                                                                                                                                                                             | trigger `public_quotes_check`                                        | `BB002`, `BB003`                                                    |
-| Time entries are never deleted. The only update is setting `replaced_by_id`, once, to another entry on the same job; `replaced_at` is then set by the database.                                                                                                                                                     | trigger `time_entries_guard` (+ grants)                              | `BB004` (`42501` for `bb_app`: no grant)                            |
-| One time entry per phone-made `client_id` per shop.                                                                                                                                                                                                                                                                 | unique `(org_id, client_id)`                                         | `23505`                                                             |
-| A row can only point at rows of its own shop.                                                                                                                                                                                                                                                                       | composite foreign keys with `org_id`                                 | `23503`                                                             |
-| The customer's copy holds only `description`, `quantity`, `unit`, `amount_cents` per line.                                                                                                                                                                                                                          | check `public_lines_ok(lines)`                                       | `23514`                                                             |
-| Events hold only a flat object of at most 16 values: numbers, booleans, null, or strings matching `^[A-Za-z0-9_.:-]{0,64}$` (no spaces, no `@`: no names, emails or free text). Keys `^[a-z][a-z0-9_]{0,39}$`.                                                                                                      | check `event_props_ok(props)`                                        | `23514`                                                             |
-| Who-did-it columns (`created_by`, `logged_by`, `uploaded_by`, `requested_by`, `closed_by`, and `decided_by` on update) are set to the signed-in user, whatever the request sends.                                                                                                                                   | trigger `stamp_user`                                                 |                                                                     |
-| `rate_settings.version` and `quote_versions.version_no` are filled with the next number when left null. Inserting a current rate version clears `is_current` on the old one.                                                                                                                                        | `*_before_insert` triggers                                           |                                                                     |
-| A shop's time zone must be one Postgres knows.                                                                                                                                                                                                                                                                      | trigger `check_time_zone`                                            | `22023`                                                             |
-| `updated_at` is set on every update (organizations, job_types, customers, quotes, jobs, subscriptions).                                                                                                                                                                                                             | trigger `touch_updated_at`                                           |                                                                     |
-| Changes to organizations, memberships, rate_settings, customers, quotes, quote_versions, share_links, public_quotes, approvals, jobs, expenses, change_orders, closeouts, suggestions, subscriptions, privacy_requests, exports and files are written to `audit_log` (who, which row, which columns; never values). | trigger `audit_row` (`SECURITY DEFINER`)                             |                                                                     |
-| Row security refused the row.                                                                                                                                                                                                                                                                                       | policies                                                             | `42501` ("new row violates row-level security policy") or zero rows |
+| Rule                                                                                                                                                                                                                                                                                                                                                                                                          | Where                                                                | Error                                                               |
+| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------- | ------------------------------------------------------------------- |
+| A sent quote version (`sent_at` set) can never be updated or deleted, including `sent_at` itself. Deleting its quote fails too.                                                                                                                                                                                                                                                                               | trigger `quote_versions_frozen`                                      | `BB001`                                                             |
+| Lines of a sent version cannot be added, changed or deleted.                                                                                                                                                                                                                                                                                                                                                  | trigger `quote_lines_frozen`                                         | `BB001`                                                             |
+| A job and a share link can only point at a sent version.                                                                                                                                                                                                                                                                                                                                                      | trigger `require_sent_version`                                       | `BB002`                                                             |
+| The customer's copy of a change to a job carries that change's reason and the total of the version it started from; no other copy carries them.                                                                                                                                                                                                                                                               | trigger `public_quotes_check`                                        | `BB003`                                                             |
+| A change to a job starts open, from the job's own version, on a job that is not closed or cancelled; one open change per job; the only update is open to approved (a sent version only) or open to dropped, once.                                                                                                                                                                                             | trigger `change_orders_guard`, unique index `change_orders_one_open` | `BB006`, `23505`                                                    |
+| A link can never point at the version of a dropped change.                                                                                                                                                                                                                                                                                                                                                    | trigger `share_links_not_dropped`                                    | `BB005`                                                             |
+| A job's version changes only to the version of its own approved change that started from the version it had; a job with an open change cannot be closed or cancelled.                                                                                                                                                                                                                                         | trigger `jobs_change_guard`                                          | `BB007`                                                             |
+| The customer's copy can only point at a sent version and must equal its fingerprint, price (`total_cents`) and deposit.                                                                                                                                                                                                                                                                                       | trigger `public_quotes_check`                                        | `BB002`, `BB003`                                                    |
+| Time entries are never deleted. The only update is setting `replaced_by_id`, once, to another entry on the same job; `replaced_at` is then set by the database.                                                                                                                                                                                                                                               | trigger `time_entries_guard` (+ grants)                              | `BB004` (`42501` for `bb_app`: no grant)                            |
+| One time entry per phone-made `client_id` per shop.                                                                                                                                                                                                                                                                                                                                                           | unique `(org_id, client_id)`                                         | `23505`                                                             |
+| A row can only point at rows of its own shop.                                                                                                                                                                                                                                                                                                                                                                 | composite foreign keys with `org_id`                                 | `23503`                                                             |
+| The customer's copy holds only `description`, `quantity`, `unit`, `amount_cents` per line.                                                                                                                                                                                                                                                                                                                    | check `public_lines_ok(lines)`                                       | `23514`                                                             |
+| Events hold only a flat object of at most 16 values: numbers, booleans, null, or strings matching `^[A-Za-z0-9_.:-]{0,64}$` (no spaces, no `@`: no names, emails or free text). Keys `^[a-z][a-z0-9_]{0,39}$`.                                                                                                                                                                                                | check `event_props_ok(props)`                                        | `23514`                                                             |
+| Who-did-it columns (`created_by`, `logged_by`, `uploaded_by`, `requested_by`, `closed_by`, and `decided_by` on update) are set to the signed-in user, whatever the request sends.                                                                                                                                                                                                                             | trigger `stamp_user`                                                 |                                                                     |
+| `rate_settings.version` and `quote_versions.version_no` are filled with the next number when left null. Inserting a current rate version clears `is_current` on the old one.                                                                                                                                                                                                                                  | `*_before_insert` triggers                                           |                                                                     |
+| A shop's time zone must be one Postgres knows.                                                                                                                                                                                                                                                                                                                                                                | trigger `check_time_zone`                                            | `22023`                                                             |
+| `updated_at` is set on every update (organizations, job_types, customers, quotes, jobs, subscriptions).                                                                                                                                                                                                                                                                                                       | trigger `touch_updated_at`                                           |                                                                     |
+| Changes to organizations, memberships, rate_settings, customers, quotes, quote_versions, share_links, public_quotes, approvals, jobs, expenses, change_orders, closeouts, suggestions, subscriptions, privacy_requests, exports and files are written to `audit_log` (who, which row, which columns; never values). A change to share_links that touches only the three opened columns is not written (0008). | trigger `audit_row` (`SECURITY DEFINER`)                             |                                                                     |
+| Row security refused the row.                                                                                                                                                                                                                                                                                                                                                                                 | policies                                                             | `42501` ("new row violates row-level security policy") or zero rows |
 
 ## What bb_app may do on each table
 
@@ -650,16 +658,17 @@ Checks:
 
 The maker's own customers. Only what is needed to quote and reach them. Personal data: yes.
 
-| Column     | Type                                     | Null | What it holds                                                          |
-| ---------- | ---------------------------------------- | ---- | ---------------------------------------------------------------------- |
-| id         | uuid (default gen_random_uuid())         | no   | The customer's id. Personal data: no.                                  |
-| org_id     | uuid                                     | no   | The shop whose customer this is. Personal data: no.                    |
-| name       | text                                     | no   | The customer's name. Personal data: yes.                               |
-| email      | text                                     | yes  | The customer's email address, if the maker has it. Personal data: yes. |
-| phone      | text                                     | yes  | The customer's phone number, if the maker has it. Personal data: yes.  |
-| note       | text                                     | yes  | The maker's own note about the customer. Personal data: yes.           |
-| created_at | timestamp with time zone (default now()) | no   | When the customer was added. Personal data: no.                        |
-| updated_at | timestamp with time zone (default now()) | no   | When the customer last changed. Personal data: no.                     |
+| Column     | Type                                     | Null | What it holds                                                                                                                                     |
+| ---------- | ---------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id         | uuid (default gen_random_uuid())         | no   | The customer's id. Personal data: no.                                                                                                             |
+| org_id     | uuid                                     | no   | The shop whose customer this is. Personal data: no.                                                                                               |
+| name       | text                                     | no   | The customer's name. Personal data: yes.                                                                                                          |
+| email      | text                                     | yes  | The customer's email address, if the maker has it. Personal data: yes.                                                                            |
+| phone      | text                                     | yes  | The customer's phone number, if the maker has it. Personal data: yes.                                                                             |
+| note       | text                                     | yes  | The maker's own note about the customer. Personal data: yes.                                                                                      |
+| created_at | timestamp with time zone (default now()) | no   | When the customer was added. Personal data: no.                                                                                                   |
+| source     | text                                     | yes  | Where the customer came from, if the maker said: word_of_mouth, repeat, website, social, marketplace, show_or_market or other. Personal data: no. |
+| updated_at | timestamp with time zone (default now()) | no   | When the customer last changed. Personal data: no.                                                                                                |
 
 Keys:
 
@@ -672,21 +681,23 @@ Checks:
 - `CHECK (((length(btrim(name)) >= 1) AND (length(btrim(name)) <= 120)))`
 - `CHECK ((length(note) <= 2000))`
 - `CHECK ((length(phone) <= 40))`
+- `CHECK ((source = ANY (ARRAY['word_of_mouth'::text, 'repeat'::text, 'website'::text, 'social'::text, 'marketplace'::text, 'show_or_market'::text, 'other'::text])))`
 
 ### quotes
 
 A quote for one piece of work. Its prices live in quote_versions. Personal data: no.
 
-| Column      | Type                                     | Null | What it holds                                                                                                          |
-| ----------- | ---------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------- |
-| id          | uuid (default gen_random_uuid())         | no   | The quote's id. Personal data: no.                                                                                     |
-| org_id      | uuid                                     | no   | The shop. Personal data: no.                                                                                           |
-| customer_id | uuid                                     | yes  | The customer the quote is for, if any. Cleared if the customer is deleted. Personal data: no.                          |
-| job_type_id | uuid                                     | yes  | The kind of work, if any. Personal data: no.                                                                           |
-| title       | text                                     | no   | A short title the customer sees, for example "Walnut bookcase". Personal data: no.                                     |
-| status      | text (default 'draft')                   | no   | draft, sent, approved, declined, expired or cancelled. Set to approved by app.approve_public_quote. Personal data: no. |
-| created_at  | timestamp with time zone (default now()) | no   | When the quote was started. Personal data: no.                                                                         |
-| updated_at  | timestamp with time zone (default now()) | no   | When the quote last changed. Personal data: no.                                                                        |
+| Column      | Type                                     | Null | What it holds                                                                                                                                              |
+| ----------- | ---------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id          | uuid (default gen_random_uuid())         | no   | The quote's id. Personal data: no.                                                                                                                         |
+| org_id      | uuid                                     | no   | The shop. Personal data: no.                                                                                                                               |
+| customer_id | uuid                                     | yes  | The customer the quote is for, if any. Cleared if the customer is deleted. Personal data: no.                                                              |
+| job_type_id | uuid                                     | yes  | The kind of work, if any. Personal data: no.                                                                                                               |
+| title       | text                                     | no   | A short title the customer sees, for example "Walnut bookcase". Personal data: no.                                                                         |
+| status      | text (default 'draft')                   | no   | draft, sent, approved, declined, expired or cancelled. Set to approved by app.approve_public_quote. Personal data: no.                                     |
+| created_at  | timestamp with time zone (default now()) | no   | When the quote was started. Personal data: no.                                                                                                             |
+| updated_at  | timestamp with time zone (default now()) | no   | When the quote last changed. Personal data: no.                                                                                                            |
+| lost_reason | text                                     | yes  | Why the customer said no, if the maker said: price, timing, went_elsewhere, no_answer, changed_mind or other. Only on a declined quote. Personal data: no. |
 
 Keys:
 
@@ -699,6 +710,8 @@ Checks:
 
 - `CHECK ((status = ANY (ARRAY['draft'::text, 'sent'::text, 'approved'::text, 'declined'::text, 'expired'::text, 'cancelled'::text])))`
 - `CHECK (((length(btrim(title)) >= 1) AND (length(btrim(title)) <= 200)))`
+- `CHECK ((lost_reason = ANY (ARRAY['price'::text, 'timing'::text, 'went_elsewhere'::text, 'no_answer'::text, 'changed_mind'::text, 'other'::text])))`
+- `quotes_lost_reason_declined`: `CHECK (((lost_reason IS NULL) OR (status = 'declined'::text)))` (0008: a reason goes only with declined, so it is cleared when the quote leaves declined)
 
 ### quote_versions
 
@@ -968,18 +981,19 @@ Checks:
 
 A finished job's quoted against actual result, frozen at close. One per job. Personal data: no.
 
-| Column                | Type                                     | Null | What it holds                                                                                            |
-| --------------------- | ---------------------------------------- | ---- | -------------------------------------------------------------------------------------------------------- |
-| id                    | uuid (default gen_random_uuid())         | no   | The close-out's id. Personal data: no.                                                                   |
-| org_id                | uuid                                     | no   | The shop. Personal data: no.                                                                             |
-| job_id                | uuid                                     | no   | The job closed. Personal data: no.                                                                       |
-| snapshot              | jsonb                                    | no   | The engine's quoted and actual numbers by stage (minutes and cents) with its working. Personal data: no. |
-| price_cents           | bigint                                   | no   | The price the job was sold for, in cents. Personal data: no.                                             |
-| actual_cost_cents     | bigint                                   | no   | Actual materials and extras spent, in cents. Personal data: no.                                          |
-| profit_per_hour_cents | bigint                                   | no   | What each hour really paid, in cents (negative when the job lost money). Personal data: no.              |
-| engine_version        | text                                     | no   | ENGINE_VERSION of the engine that worked it out. Personal data: no.                                      |
-| closed_at             | timestamp with time zone (default now()) | no   | When the job was closed. Personal data: no.                                                              |
-| closed_by             | uuid                                     | yes  | Who closed it (set by the database to the signed-in user). Personal data: no.                            |
+| Column                | Type                                     | Null | What it holds                                                                                                                                                                           |
+| --------------------- | ---------------------------------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| id                    | uuid (default gen_random_uuid())         | no   | The close-out's id. Personal data: no.                                                                                                                                                  |
+| org_id                | uuid                                     | no   | The shop. Personal data: no.                                                                                                                                                            |
+| job_id                | uuid                                     | no   | The job closed. Personal data: no.                                                                                                                                                      |
+| snapshot              | jsonb                                    | no   | The engine's quoted and actual numbers by stage (minutes and cents) with its working. Personal data: no.                                                                                |
+| price_cents           | bigint                                   | no   | The price the job was sold for, in cents. Personal data: no.                                                                                                                            |
+| actual_cost_cents     | bigint                                   | no   | Actual materials and extras spent, in cents. Personal data: no.                                                                                                                         |
+| profit_per_hour_cents | bigint                                   | no   | What each hour really paid, in cents (negative when the job lost money). Personal data: no.                                                                                             |
+| engine_version        | text                                     | no   | ENGINE_VERSION of the engine that worked it out. Personal data: no.                                                                                                                     |
+| closed_at             | timestamp with time zone (default now()) | no   | When the job was closed. Personal data: no.                                                                                                                                             |
+| closed_by             | uuid                                     | yes  | Who closed it (set by the database to the signed-in user). Personal data: no.                                                                                                           |
+| over_reason           | text                                     | yes  | Why the job ran over, if the maker said: underestimated, customer_changes, materials, rework, interruptions or other. Written with the close-out and frozen with it. Personal data: no. |
 
 Keys:
 
@@ -995,6 +1009,7 @@ Checks:
 - `CHECK (((length(engine_version) >= 1) AND (length(engine_version) <= 40)))`
 - `CHECK ((price_cents >= 0))`
 - `CHECK ((jsonb_typeof(snapshot) = 'object'::text))`
+- `CHECK ((over_reason = ANY (ARRAY['underestimated'::text, 'customer_changes'::text, 'materials'::text, 'rework'::text, 'interruptions'::text, 'other'::text])))`
 
 ### suggestions
 
@@ -1054,16 +1069,19 @@ Keys:
 
 A private link to one sent quote version. Only the SHA-256 of the long random token is kept. Personal data: no.
 
-| Column           | Type                                     | Null | What it holds                                                                                       |
-| ---------------- | ---------------------------------------- | ---- | --------------------------------------------------------------------------------------------------- |
-| id               | uuid (default gen_random_uuid())         | no   | The link's id. Never shown in a web address. Personal data: no.                                     |
-| org_id           | uuid                                     | no   | The shop. Personal data: no.                                                                        |
-| quote_version_id | uuid                                     | no   | The sent version the link shows. Personal data: no.                                                 |
-| token_hash       | text                                     | no   | SHA-256 (hex) of the random token in the link. The token itself is never stored. Personal data: no. |
-| expires_at       | timestamp with time zone                 | no   | When the link stops working. Personal data: no.                                                     |
-| revoked_at       | timestamp with time zone                 | yes  | When the maker turned the link off, if they did. Personal data: no.                                 |
-| created_at       | timestamp with time zone (default now()) | no   | When the link was made. Personal data: no.                                                          |
-| created_by       | uuid                                     | yes  | Who made it (set by the database to the signed-in user). Personal data: no.                         |
+| Column           | Type                                     | Null | What it holds                                                                                                                         |
+| ---------------- | ---------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| id               | uuid (default gen_random_uuid())         | no   | The link's id. Never shown in a web address. Personal data: no.                                                                       |
+| org_id           | uuid                                     | no   | The shop. Personal data: no.                                                                                                          |
+| quote_version_id | uuid                                     | no   | The sent version the link shows. Personal data: no.                                                                                   |
+| token_hash       | text                                     | no   | SHA-256 (hex) of the random token in the link. The token itself is never stored. Personal data: no.                                   |
+| expires_at       | timestamp with time zone                 | no   | When the link stops working. Personal data: no.                                                                                       |
+| revoked_at       | timestamp with time zone                 | yes  | When the maker turned the link off, if they did. Personal data: no.                                                                   |
+| created_at       | timestamp with time zone (default now()) | no   | When the link was made. Personal data: no.                                                                                            |
+| created_by       | uuid                                     | yes  | Who made it (set by the database to the signed-in user). Personal data: no.                                                           |
+| first_opened_at  | timestamp with time zone                 | yes  | When the customer first opened the link (set by the database when the customer's page reads it). Empty until then. Personal data: no. |
+| last_opened_at   | timestamp with time zone                 | yes  | When the customer last opened the link (set by the database). Empty until the first time. Personal data: no.                          |
+| times_opened     | integer (default 0)                      | no   | How many times the customer's page was opened through this link (set by the database). 0 means not opened yet. Personal data: no.     |
 
 Keys:
 
@@ -1076,6 +1094,10 @@ Keys:
 Checks:
 
 - `CHECK (is_sha256_hex(token_hash))`
+- `CHECK ((times_opened >= 0))`
+- `share_links_opened`: `CHECK ((((times_opened = 0) = (first_opened_at IS NULL)) AND ((first_opened_at IS NULL) = (last_opened_at IS NULL)) AND ((first_opened_at IS NULL) OR (first_opened_at <= last_opened_at))))`
+
+Since 0008 the three opened columns are written only by `app.public_quote_by_token_hash`: `bb_app` has no update on them, the trigger `share_links_start_unopened` resets them on every insert, and the audit log skips a change that touches only them.
 
 ### public_quotes
 
@@ -1282,6 +1304,8 @@ Checks:
 - `CHECK (is_sha256_hex(request_fingerprint))`
 - `CHECK (((response_status >= 100) AND (response_status <= 599)))`
 
+Indexes (0008): `idempotency_keys_org_created_idx` on `(org_id, created_at)`, for clearing a shop's old keys by age.
+
 ### email_outbox
 
 Mail written by the development and test mail adapter instead of sending it. Written only through app.outbox_add. Personal data: yes.
@@ -1307,16 +1331,17 @@ Checks:
 
 A stored file (receipt photo, export). The bytes live in the storage adapter at storage_path. Personal data: yes.
 
-| Column       | Type                                     | Null | What it holds                                                                                       |
-| ------------ | ---------------------------------------- | ---- | --------------------------------------------------------------------------------------------------- |
-| id           | uuid (default gen_random_uuid())         | no   | The file's id. Personal data: no.                                                                   |
-| org_id       | uuid                                     | no   | The shop. Personal data: no.                                                                        |
-| kind         | text                                     | no   | receipt, export, photo or other. Personal data: no.                                                 |
-| storage_path | text                                     | no   | Where the storage adapter keeps the bytes: a relative path with no "..". Unique. Personal data: no. |
-| content_type | text                                     | no   | The file's media type, for example image/jpeg. Personal data: no.                                   |
-| size_bytes   | bigint                                   | no   | Size in bytes. Personal data: no.                                                                   |
-| uploaded_by  | uuid                                     | yes  | Who added it (set by the database to the signed-in user). Personal data: no.                        |
-| created_at   | timestamp with time zone (default now()) | no   | When it was added. Personal data: no.                                                               |
+| Column       | Type                                     | Null | What it holds                                                                                                                      |
+| ------------ | ---------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------- |
+| id           | uuid (default gen_random_uuid())         | no   | The file's id. Personal data: no.                                                                                                  |
+| org_id       | uuid                                     | no   | The shop. Personal data: no.                                                                                                       |
+| kind         | text                                     | no   | receipt, export, photo or other. Personal data: no.                                                                                |
+| storage_path | text                                     | no   | Where the storage adapter keeps the bytes: a relative path with no "..". Unique. Personal data: no.                                |
+| content_type | text                                     | no   | The file's media type, for example image/jpeg. Personal data: no.                                                                  |
+| size_bytes   | bigint                                   | no   | Size in bytes. Personal data: no.                                                                                                  |
+| uploaded_by  | uuid                                     | yes  | Who added it (set by the database to the signed-in user). Personal data: no.                                                       |
+| created_at   | timestamp with time zone (default now()) | no   | When it was added. Personal data: no.                                                                                              |
+| job_id       | uuid                                     | yes  | For a receipt photo: the job it was added to. Empty for other files and for photos added before migration 0008. Personal data: no. |
 
 Keys:
 
@@ -1324,6 +1349,7 @@ Keys:
 - UNIQUE (storage_path)
 - FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
 - FOREIGN KEY (uploaded_by) REFERENCES users(id) ON DELETE SET NULL
+- FOREIGN KEY (org_id, job_id) REFERENCES jobs(org_id, id) ON DELETE SET NULL (job_id)
 
 Checks:
 
@@ -1331,6 +1357,9 @@ Checks:
 - `CHECK ((kind = ANY (ARRAY['receipt'::text, 'export'::text, 'photo'::text, 'other'::text])))`
 - `CHECK ((size_bytes >= 0))`
 - `CHECK ((((length(storage_path) >= 1) AND (length(storage_path) <= 500)) AND (storage_path !~ '(^/|\.\.)'::text)))`
+- `files_job_receipt`: `CHECK (((job_id IS NULL) OR (kind = 'receipt'::text)))`
+
+Indexes (0008): `files_job_idx` on `(org_id, job_id) where job_id is not null`. A job's 30-photo cap counts its receipt files by `job_id`, plus any file attached to one of its expenses (so a photo from before 0008 still counts once attached).
 
 ## Adding a migration
 
@@ -1422,12 +1451,17 @@ Both ways gave the same result. The second way is what found that the first
 migration could not run without a superuser, which `migrate()` now handles
 (see "Connecting in production").
 
-Last run: 2026-12-05, PostgreSQL 16.15 on this machine, both as a superuser and
-as a hosted-style admin that is not one, with the same counts. This package: 110
-passed and 1 not applicable (a check that only makes sense on PGlite). The web
-app's routes: 351 passed and 1 not applicable (the browser-test hook, which
-only PGlite can serve; on the real server its place is taken by a test that
-the database refuses it).
+Last run: 2026-12-05, PostgreSQL 16.15 on this machine, with migration 0008.
+As a superuser: this package 136 passed and 1 not applicable (a check that
+only makes sense on PGlite); the web app's routes 449 passed and 1 not
+applicable (the browser-test hook, which only PGlite can serve; on the real
+server its place is taken by a test that the database refuses it). As the
+hosted-style admin: the web app's routes gave the same counts; this package
+gave the same except `test/restore.test.ts`, whose `pg_dump` stops at the
+first table with forced row security, because that admin is neither a
+superuser nor allowed to bypass row security. It stops the same way on the
+commit before 0008; the restore check is run as a superuser (see "A backup
+that restores").
 
 | File                          | Proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1441,6 +1475,7 @@ the database refuses it).
 | `test/context.test.ts`        | `withUser`, `withPublic` and `withAuth` run as the restricted role (not a superuser) with the right user, and the connection is back to `postgres` with no user afterwards, also after a throw and when nested; invalid user ids are refused; the PGlite connection refuses re-entry; either connection rolls back a transaction whose error was swallowed, keeps the outer transaction when a savepoint fails, and reads values as documented.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `test/approval-turns.test.ts` | A live link cannot approve a quote that is no longer open (draft, declined, expired, cancelled) or a version that has been replaced, and writes nothing; it works again once the newer version is gone; a quote approved by hand still takes the customer's own approval; an approved version keeps answering `already_approved`; the customer's page is told the shop's time zone; waste takes 0 to 1000 percent and no more.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
 | `test/change-orders.test.ts`  | Changes to a job (0007): the demo job's change starts from the job's version and the quote is a draft; one open change per job; a change starts open, from the job's version, on a job still going (BB006); the only update is open to approved (sent only) or dropped, once, and nothing else changes, even for the table's owner; a dropped change's version gets no link (BB005) and is never approved, even through a link left on; a job's version moves only to its own approved change and never back, and a job with a change waiting cannot be closed or cancelled (BB007); deleting a draft change deletes its change order and leaves the job and its time as they were; the customer's copy of a change must carry its reason and earlier total, and a first quote's must not (BB003); the customer's page reads both; approving a change moves the job once, keeps its time, records one plain event, and an approved change cannot be dropped; with the 0006 rule, an open change (even a draft) replaces the job's version until it is gone, a dropped change does not count as newer, and a new change after it does. |
+| `test/facts.test.ts`          | The one-tap facts (0008): a link starts unopened and each read through the customer's page marks it opened (first time once, last time and count every time); a wrong, expired, revoked or malformed link marks nothing; opening writes a `quote_viewed` event and no audit row, while turning a link off still writes one; `bb_app` cannot set the opened columns and a link it inserts starts unopened; the three columns must agree; shop B never sees shop A's openings. A lost reason only on a declined quote and only from the list, cleared before the quote leaves declined; an over reason from the list, frozen with the close-out; a customer source from the list; none of them visible or settable across shops. `files.job_id` only on a receipt and only a job of the same shop. Both new indexes exist. `auth_verify_code` reads the tables the same number of times with no live code as with a wrong one, and its answers are unchanged.                                                                                                                                                                           |
 | `test/real-server.test.ts`    | Only with `BB_TEST_PG_URL`. With the web app's own kind of login (no superuser, no inherit, a member of the three roles only): outside `withUser`, `withPublic` and `withAuth` it can read no table and call no function, cannot create a table and cannot become `bb_owner`; the three doors work; 90 requests at once on pooled connections each see only their own shop and every connection is clean afterwards; a request that throws leaves its connection clean for the next one. An approval and a shop's change to the same quote, on two connections at the same moment, take turns: the approval waits and then refuses the replaced version; the other way round, the shop waits and then sees the quote approved. A change to a job dropped while the customer approves it: the approval waits, then is refused, and the job keeps its version. Two approvals of one change at the same moment: one approves and moves the job, the other waits and answers `already_approved`; the job moved once, with one event.                                                                                                      |
 
 ### A backup that restores
@@ -1540,11 +1575,16 @@ addresses). Shops, people, memberships and subscriptions are written as
 approvals through `withPublic`, so the seed uses the same doors as the app.
 Prices are simple demo sums, not the engine's.
 
-| Shop                                   | People                                                            | Data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| -------------------------------------- | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A: Birchbrook Demo Joinery (New York)  | Avery Demo (owner, `avery.demo@example.com`), Riley Demo (member) | 3 customers, 2 rate versions, 2 kinds of work, a draft quote, a sent quote with a live, an expired and a revoked link, **5 closed "Built-in bookcase" jobs** (finish always ran long) with time, expenses and close-outs, a job in progress (deposit in, time logged, one entry corrected, an open change order not sent yet, so its quote is a draft), a suggestion for the finish stage linked to the closed jobs, files, an export, a privacy request, an idempotency key, events, audit rows. |
-| B: Oak Lantern Demo Woodshop (Chicago) | Jordan Sample (owner, `jordan.sample@example.org`)                | The same shape with 2 customers and 3 closed jobs.                                                                                                                                                                                                                                                                                                                                                                                                                                                |
-| (none)                                 | Noel Nomember (`noel.nomember@example.net`), in no shop           |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| Shop                                   | People                                                            | Data                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
+| -------------------------------------- | ----------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A: Birchbrook Demo Joinery (New York)  | Avery Demo (owner, `avery.demo@example.com`), Riley Demo (member) | 3 customers, 2 rate versions, 2 kinds of work, a draft quote, a sent quote with a live, an expired and a revoked link, **5 closed "Built-in bookcase" jobs** (finish always ran long) with time, expenses and close-outs (3 of them with the over reason `underestimated`), a job in progress (deposit in, time logged, one entry corrected, a receipt photo with its `job_id`, an open change order not sent yet, so its quote is a draft), a suggestion for the finish stage linked to the closed jobs, files, an export, a privacy request, an idempotency key, events, audit rows. |
+| B: Oak Lantern Demo Woodshop (Chicago) | Jordan Sample (owner, `jordan.sample@example.org`)                | The same shape with 2 customers and 3 closed jobs (2 with an over reason).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| (none)                                 | Noel Nomember (`noel.nomember@example.net`), in no shop           |                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
+
+Customer sources (0008): the first customer of each shop came by
+`word_of_mouth`, shop A's second from the `website`, and each shop's last
+customer has none. No quote is declined in the seed, so there is no lost
+reason in it; `test/facts.test.ts` sets one where it needs it.
 
 It returns:
 

@@ -37,6 +37,13 @@ export interface WaitingQuote {
   priceCents: number;
   /** When that version was sent, milliseconds since 1970. */
   sentAtMs: number;
+  /**
+   * When the customer last opened that version's link, milliseconds since
+   * 1970. Null or left out when it was never opened.
+   */
+  lastOpenedAtMs?: number | null;
+  /** How many times the customer opened it. 0 or left out when never. */
+  timesOpened?: number;
 }
 
 export interface FollowUp {
@@ -44,6 +51,11 @@ export interface FollowUp {
   priceCents: number;
   /** Whole days since it was sent (a part of a day is dropped). */
   daysWaiting: number;
+  /** Whether the customer has opened it at all ("not opened yet" when false). */
+  opened: boolean;
+  timesOpened: number;
+  /** Whole days since the customer last opened it (a part of a day is dropped). Null when never. */
+  daysSinceOpened: number | null;
 }
 
 export interface FollowUpsResult {
@@ -57,6 +69,8 @@ interface Waiting {
   id: string;
   price: bigint;
   sentAtMs: number;
+  lastOpenedAtMs: number | null;
+  timesOpened: number;
 }
 
 function readWaiting(raw: unknown, i: number): Waiting {
@@ -66,10 +80,28 @@ function readWaiting(raw: unknown, i: number): Waiting {
   if (typeof sent !== "number" || !Number.isSafeInteger(sent) || sent < 0) {
     throw new EngineError("INVALID_INPUT", `${f}.sentAtMs must be a time in milliseconds.`, f);
   }
+  const last = o.lastOpenedAtMs ?? null;
+  if (last !== null && (typeof last !== "number" || !Number.isSafeInteger(last) || last < 0)) {
+    throw new EngineError(
+      "INVALID_INPUT",
+      `${f}.lastOpenedAtMs must be a time in milliseconds.`,
+      f,
+    );
+  }
+  const times = Number(readWhole(o.timesOpened ?? 0, `${f}.timesOpened`, WHOLE_MAX));
+  if (times > 0 !== (last !== null)) {
+    throw new EngineError(
+      "INVALID_INPUT",
+      `${f} must have both a last opening and a count above 0, or neither.`,
+      f,
+    );
+  }
   return {
     id: requireString(o.id, `${f}.id`),
     price: readCents(o.priceCents, `${f}.priceCents`),
     sentAtMs: sent,
+    lastOpenedAtMs: last,
+    timesOpened: times,
   };
 }
 
@@ -83,7 +115,11 @@ function readNow(v: unknown): number {
 const wholeDays = (nowMs: number, sentAtMs: number): number =>
   Math.max(0, Math.floor((nowMs - sentAtMs) / DAY_MS));
 
-/** Quotes sent more than `FOLLOW_UP_AFTER_DAYS` whole days ago with no answer, oldest first. */
+/**
+ * Quotes sent more than `FOLLOW_UP_AFTER_DAYS` whole days ago with no answer,
+ * oldest first, each saying whether the customer has opened it and how many
+ * whole days ago they last did.
+ */
 export function computeFollowUps(input: {
   quotes: WaitingQuote[];
   nowMs: number;
@@ -103,6 +139,9 @@ export function computeFollowUps(input: {
       id: q.id,
       priceCents: toSafe(q.price, "price"),
       daysWaiting: wholeDays(now, q.sentAtMs),
+      opened: q.lastOpenedAtMs !== null,
+      timesOpened: q.timesOpened,
+      daysSinceOpened: q.lastOpenedAtMs === null ? null : wholeDays(now, q.lastOpenedAtMs),
     })),
   };
 }

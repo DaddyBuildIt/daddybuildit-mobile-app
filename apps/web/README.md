@@ -382,16 +382,16 @@ The server side is `src/server/quotes/sending.ts` (send, links, new version,
 settle by hand) and `src/server/public-quote.ts` (the customer's read and
 approval, through `withPublic`).
 
-| Route                                                 | Body                                           | Answer                                                                                       |
-| ----------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
-| `POST /api/v1/quotes/[id]/send` (key required)        | `{ fingerprint }` (the one previewed)          | 201 `{ quote, link: { url, expiresAt, shownNow } }`                                          |
-| `GET /api/v1/quotes/[id]/links`                       |                                                | `{ links: [{ versionNo, createdAt, expiresAt, revokedAt, state }] }`                         |
-| `POST /api/v1/quotes/[id]/links` (key required)       | `{}`                                           | 201 `{ link, links }`                                                                        |
-| `DELETE /api/v1/quotes/[id]/links`                    | `{}`                                           | `{ turnedOff, links }`                                                                       |
-| `POST /api/v1/quotes/[id]/versions` (key required)    | `{}`                                           | 201 `{ quote, linksTurnedOff }`                                                              |
-| `POST /api/v1/quotes/[id]/close`                      | `{ outcome: approved, declined or cancelled }` | `{ quote, sent }`                                                                            |
-| `GET`, `PUT /api/v1/shop/quote-settings`              | `{ paymentLink, quoteValidDays }` (owners)     | `{ settings }`                                                                               |
-| `POST /api/v1/public/quotes/approve` (`auth: "none"`) | `{ token, fingerprint, typedName }`            | 200 `{ status, approvedAt }`, 404 `link_not_active`, 409 `quote_changed`, 400 `invalid_name` |
+| Route                                                 | Body                                                        | Answer                                                                                       |
+| ----------------------------------------------------- | ----------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `POST /api/v1/quotes/[id]/send` (key required)        | `{ fingerprint }` (the one previewed)                       | 201 `{ quote, link: { url, expiresAt, shownNow } }`                                          |
+| `GET /api/v1/quotes/[id]/links`                       |                                                             | `{ links: [{ versionNo, createdAt, expiresAt, revokedAt, state }] }`                         |
+| `POST /api/v1/quotes/[id]/links` (key required)       | `{}`                                                        | 201 `{ link, links }`                                                                        |
+| `DELETE /api/v1/quotes/[id]/links`                    | `{}`                                                        | `{ turnedOff, links }`                                                                       |
+| `POST /api/v1/quotes/[id]/versions` (key required)    | `{}`                                                        | 201 `{ quote, linksTurnedOff }`                                                              |
+| `POST /api/v1/quotes/[id]/close`                      | `{ outcome: approved, declined or cancelled, lostReason? }` | `{ quote, sent }`; 422 `lost_reason_not_declined` for a reason with any outcome but declined |
+| `GET`, `PUT /api/v1/shop/quote-settings`              | `{ paymentLink, quoteValidDays }` (owners)                  | `{ settings }`                                                                               |
+| `POST /api/v1/public/quotes/approve` (`auth: "none"`) | `{ token, fingerprint, typedName }`                         | 200 `{ status, approvedAt }`, 404 `link_not_active`, 409 `quote_changed`, 400 `invalid_name` |
 
 Rules that must hold:
 
@@ -472,7 +472,10 @@ Routes (all need a signed-in shop member; another shop's job or file is 404):
 - `POST /api/v1/jobs/[id]/expenses`, `PATCH` and `DELETE .../expenses/[expenseId]`.
 - `POST /api/v1/jobs/[id]/receipts` takes the raw image bytes (the `raw` option
   of `api`); `GET /api/v1/files/[id]` gives a photo back. A job holds at most
-  `MAX_RECEIPT_PHOTOS_PER_JOB` (30) photos (409 `receipt_limit`). Each time a
+  `MAX_RECEIPT_PHOTOS_PER_JOB` (30) photos (409 `receipt_limit`), counted as the
+  receipt files with this job's `job_id` plus any file attached to one of its
+  expenses (a photo from before migration 0008 has no `job_id` and counts once
+  attached). Each time a
   photo is added, photos no expense uses that are over 24 hours old are removed
   (row and bytes, up to 25), even when the answer is that the job is full. Both
   live in `src/server/storage/receipt-limits.ts`.
@@ -671,7 +674,7 @@ numbers are made, for the screen and for the close-out) and
 
 | Route                                                     | Body                                                                              | Answer                                                                                                                                            |
 | --------------------------------------------------------- | --------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `POST /api/v1/jobs/[id]/close-out` (key required)         | `{}`                                                                              | 201 `{ job, closeout, lessons }`; 200 with the first one if already closed. 409 `not_done`, `job_cancelled`, `change_open`, `change_waiting`; 404 |
+| `POST /api/v1/jobs/[id]/close-out` (key required)         | `{ overReason? }`                                                                 | 201 `{ job, closeout, lessons }`; 200 with the first one if already closed. 409 `not_done`, `job_cancelled`, `change_open`, `change_waiting`; 404 |
 | `GET /api/v1/suggestions`                                 |                                                                                   | `{ kinds: [{ kind, offers, notes, multipliers }] }`                                                                                               |
 | `POST /api/v1/suggestions/[id]/decide`                    | `{ action: "accept" }`, `{ action: "edit", multiplier }`, `{ action: "dismiss" }` | `{ suggestion, lessons }`; repeat of the same decision 200; 409 `already_decided`, `replaced`; 400 on a bad number; 404                           |
 | `DELETE /api/v1/job-types/[id]/multipliers?stage=Milling` |                                                                                   | `{ removed, lessons }`; `removed: false` when that stage had none; 404                                                                            |
@@ -726,12 +729,12 @@ Rules that must hold:
 ## Shop numbers
 
 `GET /api/v1/numbers?period=90d|year|all` (default 90d) answers for the signed-in shop only, read only, any member:
-`{ period, shopRateCents, closedJobs, quotes, workBooked, shopRateCheck, weeks }`.
+`{ period, shopRateCents, closedJobs, quotes, workBooked, shopRateCheck, weeks, lostReasons, overReasons, sources }` (the last three since slice 13c, see "One-tap facts").
 
 - `closedJobs` is read from the stored close-out snapshots (`readSnapshot`), with the month a job was closed in worked out in the shop's time zone: jobs, price, cost, hours, what an hour paid, hours against quoted, and the same by kind of work (ranked, marked above or below the shop rate), by stage (with the stage that ran over most) and by month.
 - `quotes` counts waiting, won, lost and cancelled, the win rate, the middle days to a yes, and the value waiting, in total and by kind of work.
 - `workBooked` is hours still booked, the pace over the last 4 weeks, weeks booked and money still to come on open and in-progress jobs. `finishedJobs` and `finishedMoneyToComeCents` are jobs that are done but not closed out, price less any deposit marked received, never below zero per job; the screen shows them as their own line, "Finished, waiting to be closed out", and they add no booked hours.
-- `followUps` is `{ count, valueCents, quotes }`: quotes still waiting whose newest sent version was sent more than 5 whole days ago (`FOLLOW_UP_AFTER_DAYS`), oldest first, each with its title, customer name, price and `daysWaiting`. It is always as of now, whatever the period. The screen lists it under "How quotes end", each row linked to its quote. `followUps.changes` and `followUps.changesDifferenceCents` list the changes to a job that have waited more than 5 whole days (oldest first, each with the job's title, customer name, `daysWaiting` and `differenceCents`), under the quotes, each row labelled "Change to a job" and linked to the job. A change's money is never in `count` or `valueCents`.
+- `followUps` is `{ count, valueCents, quotes }`: quotes still waiting whose newest sent version was sent more than 5 whole days ago (`FOLLOW_UP_AFTER_DAYS`), oldest first, each with its title, customer name, price, `daysWaiting`, and whether the customer opened it: `opened`, `timesOpened` and `daysSinceOpened` (whole days since the latest opening, null when never opened), over every link of the newest sent version. It is always as of now, whatever the period. The screen lists it under "How quotes end", each row linked to its quote. `followUps.changes` and `followUps.changesDifferenceCents` list the changes to a job that have waited more than 5 whole days (oldest first, each with the job's title, customer name, `daysWaiting` and `differenceCents`), under the quotes, each row labelled "Change to a job" and linked to the job. A change's money is never in `count` or `valueCents`.
 - `shopRateCheck` is `no_rate`, `not_enough` (fewer than 4 of the last 8 weeks have time) or `ok` with the paid hours a week assumed and logged and the rate at the logged hours. It never changes the stored rate.
 
 `GET /api/v1/numbers/today` is the small route behind the "This week" strip on Today (any member, read only): `{ minutesLogged, hoursLogged, waiting, followUps, finished, hourPaid }`.
@@ -755,6 +758,51 @@ On a job's page, while the job is open or in progress, "How the job is going" sa
 The tests: `packages/engine/test/insights-today.test.ts`, `packages/engine/test/insights-watch.test.ts`, `tests/unit/server/numbers-watch.test.ts`, `tests/e2e/jobs-like-this.spec.ts`, `tests/unit/server/numbers-today.test.ts`, `tests/unit/numbers-screens.test.tsx` and the phone spec `tests/e2e/numbers-flow.spec.ts`. A browser cannot make a quote older than 5 days (a sent quote never changes), so the follow-up rule is proved by the engine and route tests, which step the freezing trigger aside as the administrator.
 
 `period` limits closed jobs and finished quotes only; a quote still waiting, work booked, quotes to follow up and the rate check always look at now. The queries are in `src/server/numbers/`, the shapes and wording in `src/lib/numbers.ts`, the screen in `src/app/app/more/numbers/`. The route tests are `tests/unit/server/numbers.test.ts` and the phone tests are `tests/e2e/numbers.spec.ts`. The math is in `packages/engine/src/insights*.ts`.
+
+## One-tap facts
+
+Slice 13c, migration 0008. Four optional facts, each a short code from a fixed
+list the database checks (the lists are in `@benchbook/engine`,
+`insights-reasons.ts`). No free text, and none is personal data.
+
+- **When the customer opened a quote.** The customer's page marks the link
+  opened through the function it already calls; the page itself did not change,
+  and `bb_public` can do nothing new. `GET /api/v1/quotes/[id]` adds `opened`:
+  `{ linkCreatedAt, firstOpenedAt, lastOpenedAt, timesOpened }` for the newest
+  link of a version that counts (null when the quote was never sent). The maker
+  opening their own link counts too. The follow-ups (numbers and Today) say
+  whether each waiting quote was opened.
+- **Why a quote was lost.** `lostReason` on `POST /api/v1/quotes/[id]/close`:
+  `price`, `timing`, `went_elsewhere`, `no_answer`, `changed_mind` or `other`.
+  Optional, and only with `outcome: "declined"` (422 `lost_reason_not_declined`
+  otherwise; 400 for a code not on the list). It is cleared when the quote
+  leaves declined. `GET /api/v1/quotes/[id]` returns it as `lostReason`.
+- **Why a job ran over.** `overReason` on `POST /api/v1/jobs/[id]/close-out`:
+  `underestimated`, `customer_changes`, `materials`, `rework`, `interruptions`
+  or `other`. Optional, frozen with the close-out (a second close-out changes
+  nothing). `GET /api/v1/jobs/[id]` returns it in `closeout.overReason`.
+- **Where a customer came from.** `source` on `POST /api/v1/customers` and
+  `PATCH /api/v1/customers/[id]`: `word_of_mouth`, `repeat`, `website`,
+  `social`, `marketplace`, `show_or_market` or `other`. Left out keeps it, null
+  clears it. The customer list and `GET /api/v1/customers/[id]` return it.
+
+`GET /api/v1/numbers` adds three breakdowns, worked by the engine
+(`computeLostReasons`, `computeOverReasons`, `computeWinsBySource`), each with
+every code in its fixed order, zeros included:
+
+- `lostReasons`: `{ lost, lostValueCents, byReason: [{ reason, quotes, valueCents }], noReason }`.
+  Lost is declined or expired, the same count as `quotes.lost`; an expired quote
+  goes under `noReason`. A quote with a job is won, so its reason never counts.
+- `overReasons`: `{ jobs, ranOver, minutesOver, byReason: [{ reason, jobs, minutesOver }], noReason }`.
+  A job ran over when its actual minutes over every stage are more than its
+  quoted minutes; minutes over are summed exactly, then rounded once.
+- `sources`: `{ bySource: [{ source, won, lost, wonValueCents, winRatePercent }], noSource }`.
+  Win rate is won over won plus lost, whole percent, null with neither.
+
+The export carries the new columns. Deleting a shop removes them with its rows.
+The route tests are `tests/unit/server/facts.test.ts`; the database's are
+`packages/db/test/facts.test.ts`; the engine's worked examples are
+`packages/engine/test/insights-reasons.test.ts`.
 
 ## The plan and the free limit
 

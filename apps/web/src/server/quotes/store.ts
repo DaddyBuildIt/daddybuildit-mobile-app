@@ -1,10 +1,16 @@
 import "server-only";
 import type { Db } from "@benchbook/db";
-import { ENGINE_VERSION, type QuoteInput, type QuoteResult } from "@benchbook/engine";
+import {
+  ENGINE_VERSION,
+  type LostReason,
+  type QuoteInput,
+  type QuoteResult,
+} from "@benchbook/engine";
 import { randomUUID } from "node:crypto";
 import {
   type CustomerLine,
   type EarlierVersion,
+  type LinkOpened,
   type PriceNumbers,
   type QuoteDetail,
   type QuoteKind,
@@ -104,6 +110,7 @@ interface QuoteRow {
   customer_id: string | null;
   customer_name: string | null;
   job_type_id: string | null;
+  lost_reason: LostReason | null;
   created_at: Date;
   updated_at: Date;
 }
@@ -130,7 +137,7 @@ export async function getQuoteDetail(
 ): Promise<QuoteDetail | null> {
   const q = await tx.query<QuoteRow>(
     `select q.id, q.title, q.status, q.customer_id, c.name as customer_name, q.job_type_id,
-            q.created_at, q.updated_at
+            q.lost_reason, q.created_at, q.updated_at
        from app.quotes q
        left join app.customers c on c.org_id = q.org_id and c.id = q.customer_id
       where q.id = $1 and q.org_id = $2`,
@@ -215,6 +222,42 @@ export async function getQuoteDetail(
     shopRateCents: await currentShopRateCents(tx, shopId),
     jobId: job.rows[0]?.id ?? null,
     change: await changeOfVersion(tx, shopId, newest.id),
+    lostReason: quote.lost_reason,
+    opened: await currentLinkOpened(tx, shopId, quoteId),
+  };
+}
+
+/**
+ * When the customer opened the quote's current link: the newest link made for
+ * a version that counts (a dropped change's never does). Null when the quote
+ * has no such link. The database marks a link opened each time the customer's
+ * page reads it (migration 0008); the shop can only read these.
+ */
+export async function currentLinkOpened(
+  tx: Db,
+  shopId: string,
+  quoteId: string,
+): Promise<LinkOpened | null> {
+  const r = await tx.query<{
+    created_at: Date;
+    first_opened_at: Date | null;
+    last_opened_at: Date | null;
+    times_opened: number;
+  }>(
+    `select l.created_at, l.first_opened_at, l.last_opened_at, l.times_opened
+       from app.share_links l
+       join app.quote_versions v on v.org_id = l.org_id and v.id = l.quote_version_id
+      where l.org_id = $1 and v.quote_id = $2 and ${notDropped("v")}
+      order by l.created_at desc, l.id desc limit 1`,
+    [shopId, quoteId],
+  );
+  const row = r.rows[0];
+  if (!row) return null;
+  return {
+    linkCreatedAt: row.created_at.toISOString(),
+    firstOpenedAt: row.first_opened_at ? row.first_opened_at.toISOString() : null,
+    lastOpenedAt: row.last_opened_at ? row.last_opened_at.toISOString() : null,
+    timesOpened: Number(row.times_opened),
   };
 }
 

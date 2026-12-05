@@ -17,7 +17,12 @@ const Params = z.object({ id: z.string().max(64) });
  *                       with its working), customerLines: [{ description, quantity, unit }],
  *                       createdAt },
  *            earlierVersions: [{ versionNo, priceCents, depositCents, sentAt, createdAt }],
- *            shopRateCents: the shop's current rate, what the draft would be priced at now } }
+ *            shopRateCents: the shop's current rate, what the draft would be priced at now,
+ *            jobId, change,
+ *            lostReason: why the customer said no (a declined quote), or null,
+ *            opened: { linkCreatedAt, firstOpenedAt, lastOpenedAt, timesOpened } for the
+ *                    current link (the newest one made for a version that counts), or null
+ *                    when there is no link. timesOpened 0 is "not opened yet" } }
  *
  * Another shop's quote is a plain 404.
  */
