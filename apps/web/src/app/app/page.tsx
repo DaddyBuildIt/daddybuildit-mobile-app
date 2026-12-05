@@ -125,6 +125,14 @@ export default async function TodayPage() {
           <ButtonLink block href="/app/quotes">
             {hasQuotes ? "Your quotes" : "Make your first quote"}
           </ButtonLink>
+          <Card title="Your numbers">
+            <div className="stack">
+              <p>What an hour really pays, how your quotes end and what is booked.</p>
+              <ButtonLink variant="secondary" block href="/app/more/numbers">
+                See your numbers
+              </ButtonLink>
+            </div>
+          </Card>
         </>
       ) : (
         <Card title="Get set up">

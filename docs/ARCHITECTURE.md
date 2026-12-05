@@ -183,6 +183,14 @@ holds up at 320px wide with no sideways scroll.
   core loop end to end, against a throwaway PGlite database with made-up data.
 - No test talks to a real outside service.
 
+## Shop numbers (slice 13a)
+
+Shop numbers turn the records a shop already keeps (close-outs, quotes, jobs and time entries) into answers: what an hour really paid, where the hours go, how quotes end, what is booked, and whether the shop rate fits the hours really logged. They are read only. There is no new table, column or migration.
+
+The math lives in `packages/engine`: `insights.ts` (closed jobs), `insights-quotes.ts`, `insights-booked.ts`, `insights-rate.ts` and `insights-bars.ts` (bar widths). They are pure, take the figures the server read, and round the way `computeCloseout` does, so a single job agrees with its close-out screen to the cent. Totals over many jobs are sums first, then one division. `ENGINE_VERSION` and the older functions did not change.
+
+The server reads rows in `apps/web/src/server/numbers/`, inside the signed-in shop's own transaction, so row security keeps one shop's numbers from another's. `GET /api/v1/numbers?period=90d|year|all` sends the four sections. The screen is `/app/more/numbers`, reached from More and Today. Screens only compare numbers the engine gave and name them. The choices are in `docs/DECISIONS.md`.
+
 ## What waits for the owner
 
 A separate repository, hosting, a hosted database, a real email sender, a web

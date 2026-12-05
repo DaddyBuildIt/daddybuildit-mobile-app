@@ -30,6 +30,13 @@ export default async function MorePage() {
           </ButtonLink>
         </div>
       </Card>
+      <Card title="How your shop is doing">
+        <div className="stack">
+          <ButtonLink variant="secondary" block href="/app/more/numbers">
+            Your numbers
+          </ButtonLink>
+        </div>
+      </Card>
       <Card title="Your data">
         <div className="stack">
           <ButtonLink variant="secondary" block href="/app/more/your-data">
