@@ -1,0 +1,19 @@
+{
+  "name": "@benchbook/engine",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "The Benchbook pricing engine: exact money math in whole cents, with its working.",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "sideEffects": false,
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build:bundle": "esbuild src/index.ts --bundle --format=esm --platform=neutral --target=es2022 --outfile=dist/engine.bundle.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.0"
+  }
+}
