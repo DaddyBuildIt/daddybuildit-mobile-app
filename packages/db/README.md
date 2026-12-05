@@ -647,25 +647,26 @@ Checks:
 
 One priced version of a quote: the exact engine input and result. Frozen once sent_at is set: the database refuses any change or delete. Personal data: no.
 
-| Column          | Type                                     | Null | What it holds                                                                                                                 |
-| --------------- | ---------------------------------------- | ---- | ----------------------------------------------------------------------------------------------------------------------------- |
-| id              | uuid (default gen_random_uuid())         | no   | The version's id. Personal data: no.                                                                                          |
-| org_id          | uuid                                     | no   | The shop. Personal data: no.                                                                                                  |
-| quote_id        | uuid                                     | no   | The quote this is a version of. Personal data: no.                                                                            |
-| version_no      | integer                                  | no   | Version number within the quote, from 1. Filled with the next number when left out. Personal data: no.                        |
-| engine_input    | jsonb                                    | no   | The exact input given to the pricing engine. Personal data: no.                                                               |
-| engine_result   | jsonb                                    | no   | The engine's full result, with its working. Personal data: no.                                                                |
-| engine_version  | text                                     | no   | ENGINE_VERSION of the engine that priced it. Personal data: no.                                                               |
-| materials_cents | bigint                                   | no   | Materials total in cents (waste included). Personal data: no.                                                                 |
-| labour_cents    | bigint                                   | no   | Labour total in cents. Personal data: no.                                                                                     |
-| extras_cents    | bigint                                   | no   | Extras total in cents. Personal data: no.                                                                                     |
-| cost_cents      | bigint                                   | no   | Job cost in cents (materials + labour + extras). Personal data: no.                                                           |
-| price_cents     | bigint                                   | no   | The price the customer pays, in cents. Personal data: no.                                                                     |
-| deposit_cents   | bigint (default 0)                       | no   | The deposit asked for, in cents (not more than the price). Personal data: no.                                                 |
-| fingerprint     | text                                     | no   | SHA-256 (hex) of the version's contents, made by the server. The customer approves this exact fingerprint. Personal data: no. |
-| sent_at         | timestamp with time zone                 | yes  | When the version was sent. Once set, the version and its lines can never change. Personal data: no.                           |
-| created_at      | timestamp with time zone (default now()) | no   | When the version was made. Personal data: no.                                                                                 |
-| created_by      | uuid                                     | yes  | Who made it (set by the database to the signed-in user). Personal data: no.                                                   |
+| Column          | Type                                     | Null | What it holds                                                                                                                                                                                                                                    |
+| --------------- | ---------------------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| id              | uuid (default gen_random_uuid())         | no   | The version's id. Personal data: no.                                                                                                                                                                                                             |
+| org_id          | uuid                                     | no   | The shop. Personal data: no.                                                                                                                                                                                                                     |
+| quote_id        | uuid                                     | no   | The quote this is a version of. Personal data: no.                                                                                                                                                                                               |
+| version_no      | integer                                  | no   | Version number within the quote, from 1. Filled with the next number when left out. Personal data: no.                                                                                                                                           |
+| engine_input    | jsonb                                    | no   | The exact input given to the pricing engine. Personal data: no.                                                                                                                                                                                  |
+| engine_result   | jsonb                                    | no   | The engine's full result, with its working. Personal data: no.                                                                                                                                                                                   |
+| engine_version  | text                                     | no   | ENGINE_VERSION of the engine that priced it. Personal data: no.                                                                                                                                                                                  |
+| materials_cents | bigint                                   | no   | Materials total in cents (waste included). Personal data: no.                                                                                                                                                                                    |
+| labour_cents    | bigint                                   | no   | Labour total in cents. Personal data: no.                                                                                                                                                                                                        |
+| extras_cents    | bigint                                   | no   | Extras total in cents. Personal data: no.                                                                                                                                                                                                        |
+| cost_cents      | bigint                                   | no   | Job cost in cents (materials + labour + extras). Personal data: no.                                                                                                                                                                              |
+| price_cents     | bigint                                   | no   | The price the customer pays, in cents. Personal data: no.                                                                                                                                                                                        |
+| deposit_cents   | bigint (default 0)                       | no   | The deposit asked for, in cents (not more than the price). Personal data: no.                                                                                                                                                                    |
+| fingerprint     | text                                     | no   | SHA-256 (hex) of the version's contents, made by the server. The customer approves this exact fingerprint. Personal data: no.                                                                                                                    |
+| sent_at         | timestamp with time zone                 | yes  | When the version was sent. Once set, the version and its lines can never change. Personal data: no.                                                                                                                                              |
+| created_at      | timestamp with time zone (default now()) | no   | When the version was made. Personal data: no.                                                                                                                                                                                                    |
+| created_by      | uuid                                     | yes  | Who made it (set by the database to the signed-in user). Personal data: no.                                                                                                                                                                      |
+| customer_lines  | jsonb (default '[]')                     | no   | JSON array of the lines the customer will see, written by the maker: each has a description and may have quantity, unit and amount_cents, nothing else. At most 50. Copied into the customer's copy when the version is sent. Personal data: no. |
 
 Keys:
 
@@ -680,6 +681,8 @@ Checks:
 
 - `CHECK (((deposit_cents >= 0) AND (deposit_cents <= price_cents)))`
 - `CHECK ((cost_cents >= 0))`
+- `CHECK (public_lines_ok(customer_lines))`
+- `CHECK (CASE WHEN (jsonb_typeof(customer_lines) = 'array'::text) THEN (jsonb_array_length(customer_lines) <= 50) ELSE false END)`
 - `CHECK ((jsonb_typeof(engine_input) = 'object'::text))`
 - `CHECK ((jsonb_typeof(engine_result) = 'object'::text))`
 - `CHECK (((length(engine_version) >= 1) AND (length(engine_version) <= 40)))`
@@ -1381,7 +1384,8 @@ SHA-256 is in the database). The demo fingerprint is
   everywhere.
 - **Sending a quote**, in one `withUser` transaction: set
   `quote_versions.sent_at`, set `quotes.status = 'sent'`, insert the
-  `public_quotes` row (built from the version, never with costs or hours),
+  `public_quotes` row (its `lines` are the version's `customer_lines`, the
+  maker's own "what you get" list; never built from cost or labour lines),
   insert a `share_links` row with `sha256Hex(token)` and an expiry, then put
   `token` in the link `/q/<token>`. No id ever goes in a web address.
 - **Making a job**: insert into `jobs` with the quote and its sent, approved
