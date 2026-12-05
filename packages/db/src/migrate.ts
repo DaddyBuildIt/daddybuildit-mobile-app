@@ -74,6 +74,15 @@ export async function migrate(db: Db, options: { dir?: string } = {}): Promise<M
         result.skipped.push(m.name);
         return;
       }
+      // On Postgres 16 and newer, a login that may create roles but is not a
+      // superuser (what a hosted database gives you) may not act as a role it
+      // has just created, or use what that role owns, unless it asks for that
+      // when creating it. The first migration creates bb_owner, gives it the
+      // app schema and then runs as it, so ask here, for this transaction only.
+      await tx.query(
+        `select set_config('createrole_self_grant', 'set, inherit', true)
+          where current_setting('server_version_num')::int >= 160000`,
+      );
       await tx.exec(m.sql);
       await tx.query("reset role");
       await tx.query("insert into bb_meta.applied_migrations (name, checksum) values ($1, $2)", [

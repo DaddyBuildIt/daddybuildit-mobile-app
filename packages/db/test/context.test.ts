@@ -32,8 +32,11 @@ const who =
 
 describe("withUser, withPublic and withAuth", () => {
   it("run as the restricted role with the user set, and the connection is back to its own role after", async () => {
+    // The connection's own role is the administrator's (postgres on PGlite, whatever
+    // the host gives on a real server): never an app role, and nobody signed in.
     const outside = await one<Who>(db, who);
-    expect(outside).toEqual({ role: "postgres", user_id: null, superuser: "on" });
+    expect(outside.user_id).toBeNull();
+    expect(["bb_owner", "bb_app", "bb_public", "bb_auth"]).not.toContain(outside.role);
 
     const inside = await withUser(db, seed.shopA.ownerId, (tx) => one<Who>(tx, who));
     expect(inside).toEqual({ role: "bb_app", user_id: seed.shopA.ownerId, superuser: "off" });
@@ -54,6 +57,8 @@ describe("withUser, withPublic and withAuth", () => {
   });
 
   it("are back to normal after the work throws, and nothing it wrote is kept", async () => {
+    const outside = await one<Who>(db, who);
+    expect(outside.user_id).toBeNull();
     await expect(
       withUser(db, seed.shopA.ownerId, async (tx) => {
         await tx.query("insert into app.customers (org_id, name) values ($1, 'Thrown Away')", [
@@ -62,7 +67,7 @@ describe("withUser, withPublic and withAuth", () => {
         throw new Error("boom");
       }),
     ).rejects.toThrow("boom");
-    expect(await one<Who>(db, who)).toEqual({ role: "postgres", user_id: null, superuser: "on" });
+    expect(await one<Who>(db, who)).toEqual(outside);
     const r = await db.query("select 1 from app.customers where name = 'Thrown Away'");
     expect(r.rows).toEqual([]);
   });

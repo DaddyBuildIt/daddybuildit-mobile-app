@@ -94,9 +94,13 @@ grant bb_app, bb_public, bb_auth to bb_web;
 
 `bb_web` has no table privileges of its own, so a query outside `withUser`,
 `withPublic` or `withAuth` is refused. Migrations run with a separate
-administrator login; the first migration grants it membership in `bb_owner`
-if it does not have it (that needs `CREATEROLE` or a superuser the first
-time).
+administrator login, through `migrate()`. That login does not have to be a
+superuser (a hosted database does not give you one): it needs `CREATEROLE`
+and to own the database, or have `CREATE` on it. On Postgres 16 and newer
+such a login may not act as a role it has just created unless it asks to, so
+`migrate()` sets `createrole_self_grant` to `set, inherit` inside its own
+transactions; the administrator ends up a member of the four `bb_` roles.
+Run the SQL files by hand and you must set that yourself first.
 
 ## TypeScript API
 
@@ -1332,6 +1336,22 @@ through a login that is only a member of the three app roles.
 - `test/real-server.test.ts` runs only here. It signs in the way production
   will (a login that is only a member of `bb_app`, `bb_public` and `bb_auth`)
   and runs 90 requests at once.
+
+Run it two ways before trusting a change to the roles or the first
+migration: as a superuser (above), and on a server that has never seen the
+`bb_` roles, as a login like a hosted database's administrator:
+
+```sql
+create role hosted_admin login createrole createdb nosuperuser nobypassrls;
+```
+
+```bash
+BB_TEST_PG_URL="postgres://hosted_admin@127.0.0.1:54330/postgres" npm run test:pg
+```
+
+Both ways gave the same result. The second way is what found that the first
+migration could not run without a superuser, which `migrate()` now handles
+(see "Connecting in production").
 
 Last run: 2026-12-05, PostgreSQL 16.15 on this machine. This package: 84
 passed and 1 not applicable (a check that only makes sense on PGlite). The web

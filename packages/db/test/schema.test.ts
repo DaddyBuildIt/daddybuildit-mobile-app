@@ -28,6 +28,7 @@ describe("the migrations", () => {
   it("build the schema from nothing, and a second run changes nothing", async () => {
     const empty = await emptyDb();
     try {
+      const before = await one<{ r: string }>(empty, "select current_user as r");
       const first = await migrate(empty);
       expect(first.applied).toEqual(listMigrations().map((m) => m.name));
       expect(first.skipped).toEqual([]);
@@ -39,8 +40,10 @@ describe("the migrations", () => {
       expect(await count(empty, "select count(*) as n from bb_meta.applied_migrations")).toBe(
         first.applied.length,
       );
+      // Migrating leaves the connection as who it was, not as bb_owner.
       const role = await one<{ r: string }>(empty, "select current_user as r");
-      expect(role.r).toBe("postgres");
+      expect(role.r).toBe(before.r);
+      expect(role.r).not.toBe("bb_owner");
     } finally {
       await empty.close();
     }

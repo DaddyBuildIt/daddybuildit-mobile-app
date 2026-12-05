@@ -42,9 +42,10 @@ web address, Stripe) needs his yes, because each costs money or an account.
   real Postgres 16.15 server on this machine (84 and 184, all that apply),
   with a production-style login and 90 requests at once
   (`npm run test:pg`; `packages/db/README.md`, "Running the tests on a real
-  Postgres server"). Still owed: a first run on the hosted database once the
-  owner picks one (the first migration creates roles, which some hosts
-  restrict).
+  Postgres server"). The same run as a limited administrator, the kind a
+  hosted database gives, found that the first migration needed a superuser;
+  the migration runner now handles that and both ways pass. Still owed: a
+  first run on the hosted database itself once the owner picks one.
 - The sign-in code sits in plain text in the mail outbox. That must change
   when a real email sender is wired.
 - Rate limits are counted in memory, per server process. They need a shared
