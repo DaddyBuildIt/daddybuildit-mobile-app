@@ -5,7 +5,8 @@ import { getDb } from "./db";
 /**
  * The browser-test hook. On only when BB_TEST_HOOKS=1 AND the database is the
  * in-process PGlite (config already turns it off whenever DATABASE_URL is
- * set; this checks both again so a later change to the config cannot open it).
+ * set, and refuses to start with it unless APP_URL is this machine; this
+ * checks the database again so a later change to the config cannot open it).
  */
 export function testHooksEnabled(): boolean {
   const config = getConfig();

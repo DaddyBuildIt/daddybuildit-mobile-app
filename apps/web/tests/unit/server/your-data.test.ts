@@ -65,6 +65,17 @@ describe("which tables the export covers", () => {
     }
   });
 
+  it("says truly why the mail outbox is left out: it exists for a real shop and is kept 30 days", async () => {
+    const mail = LEFT_OUT.find((t) => t.table === "email_outbox");
+    expect(mail?.reason).not.toMatch(/does not exist|test mail|development/i);
+    expect(mail?.reason).toMatch(/30 days/);
+    // The 30 days are the database's own rule (migration 0012).
+    const fn = await db.query<{ note: string }>(
+      "select obj_description('app.outbox_add(text, text, text, text)'::regprocedure, 'pg_proc') as note",
+    );
+    expect(fn.rows[0]!.note).toMatch(/30 days/);
+  });
+
   it("only leaves out columns that exist", async () => {
     for (const t of INCLUDED) {
       for (const column of Object.keys(t.omit ?? {})) {

@@ -99,6 +99,28 @@ describe("asking for a code", () => {
     expect(count.rows[0]!.n).toBe(5);
   });
 
+  it("sends nothing for a day after 20 wrong tries on one address, with the same answer", async () => {
+    const guessed = fresh();
+    for (let c = 0; c < 4; c++) {
+      await ask(guessed, `203.0.113.${110 + c}`);
+      const code = await latestCode(db, guessed);
+      for (let i = 0; i < 5; i++) await verify(guessed, wrongCode(code), `203.0.113.${120 + c}`);
+    }
+    // Hours later the hourly limit is clear, but not the day's.
+    await db.query(
+      "update app.login_codes set created_at = created_at - interval '3 hours' where email = $1",
+      [guessed],
+    );
+    const shape = async (r: Response) => ({ status: r.status, body: await r.text() });
+    const capped = await shape(await ask(guessed, "203.0.113.130"));
+    expect(capped).toEqual(await shape(await ask(fresh(), "203.0.113.131")));
+    const mail = await db.query<{ n: number }>(
+      "select count(*)::int as n from app.email_outbox where to_email = $1",
+      [guessed],
+    );
+    expect(mail.rows[0]!.n).toBe(4);
+  });
+
   it("refuses an address that is not an email, next to the field", async () => {
     const res = await ask("not an email");
     expect(res.status).toBe(400);

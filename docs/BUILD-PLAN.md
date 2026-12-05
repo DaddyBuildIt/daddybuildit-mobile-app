@@ -207,3 +207,16 @@ web address, Stripe) needs his yes, because each costs money or an account.
   only. Nobody has used them with a real screen reader yet.
 - "Clear my choice" does not say what it clears. Fine while a screen has one;
   if two ever share a screen, give each a longer name and update its tests.
+- Owner's call, default chosen 2026-12-05: a quote whose job was cancelled
+  counts as cancelled on the numbers (not won, not lost, outside the win
+  rate). Counting it as won or as lost is a one-line change
+  (`quoteOutcomeSql`).
+- Owner's call, default chosen 2026-12-05: mail records are kept 30 days.
+  They are cleared when the next mail is written, so a copy nobody uses keeps
+  its old mail until then.
+- The daily cap on wrong sign-in tries (20 for an address in 24 hours) means
+  someone who knows an address and keeps guessing can keep it from getting a
+  new code, with about 24 calls a day. That was possible before with about
+  120. Before a public release, weigh a check that a person is asking.
+- The quote list still shows a quote whose job was cancelled as approved,
+  which is true of the quote. The numbers no longer count it as won.

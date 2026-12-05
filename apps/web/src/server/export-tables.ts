@@ -90,7 +90,8 @@ export const LEFT_OUT: readonly LeftOutTable[] = [
   { table: "sessions", reason: "Signed-in browsers. A secret that could be misused." },
   {
     table: "email_outbox",
-    reason: "Test mail from the development system. It does not exist for a real shop.",
+    reason:
+      "Copies of the emails Benchbook wrote to people, such as sign-in emails. They belong to each person, not to the shop, and each one is deleted 30 days after it was written.",
   },
 ];
 

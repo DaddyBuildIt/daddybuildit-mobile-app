@@ -10,7 +10,8 @@ export const dynamic = "force-dynamic";
  *
  * Emails a 6-number code. The answer is the same whether the address has an
  * account or not, and the same when that address has asked for too many
- * codes this hour (then no email goes out), so it tells no one anything about
+ * codes this hour, or has had 20 wrong tries today (then no email goes out),
+ * so it tells no one anything about
  * an address. Only the per-caller limit says "wait a bit", which is about the
  * caller, not the address.
  */

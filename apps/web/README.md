@@ -315,7 +315,9 @@ process per request):
 
 The proxy counts openings of the customer's page with the same limiter, so it
 moves with it. Rate limits do not replace the database's own limits (5 codes
-an hour per address, 5 tries per code), which already hold across servers.
+an hour per address, 5 tries per code, and since migration 0011 no new code
+for an address with 20 wrong tries in the last 24 hours), which already hold
+across servers.
 
 ## The mail outbox and sign-in codes
 
@@ -333,9 +335,11 @@ There is no real email sender yet. `src/server/email.ts` writes each message to
   only ever works on the in-process database. The route tests read codes from
   the mail the sender was handed (`tests/unit/server/harness.ts`), which works
   on PGlite and on a real Postgres server alike.
-- Outbox rows are never deleted. The web app's database login can only add
-  rows, so blanking or deleting old rows needs a database function (a
-  migration).
+- Outbox rows are kept 30 days. Since migration 0012 `app.outbox_add` deletes
+  every message more than 30 days old each time it writes one, so nothing needs
+  a job runner. Mail is left out of the data export (it belongs to each person,
+  not the shop), and deleting a shop deletes the mail to the people it deletes
+  (migration 0009).
 
 When a real sender is wired (on the owner's word):
 
@@ -347,7 +351,9 @@ When a real sender is wired (on the owner's word):
 3. Decide whether the code stays in the subject line, which shows on a locked
    phone's screen.
 4. Keep `BB_TEST_HOOKS` off everywhere but this machine (the settings already
-   refuse it with `DATABASE_URL`).
+   refuse it with `DATABASE_URL`, and refuse it and `RATE_LIMIT_SCALE` above 1
+   unless `APP_URL` is 127.0.0.1 or localhost; in production `APP_URL` and
+   `SESSION_SECRET` are required even for the browser tests).
 
 ## Rules a route must never break
 
@@ -759,6 +765,8 @@ On a job's page, while the job is open or in progress, "How the job is going" sa
 
 The tests: `packages/engine/test/insights-today.test.ts`, `packages/engine/test/insights-watch.test.ts`, `tests/unit/server/numbers-watch.test.ts`, `tests/e2e/jobs-like-this.spec.ts`, `tests/unit/server/numbers-today.test.ts`, `tests/unit/numbers-screens.test.tsx` and the phone spec `tests/e2e/numbers-flow.spec.ts`. A browser cannot make a quote older than 5 days (a sent quote never changes), so the follow-up rule is proved by the engine and route tests, which step the freezing trigger aside as the administrator.
 
+How a quote ended has one rule, `quoteOutcomeSql` in `src/server/numbers/quotes.ts`, read by Your numbers (how quotes end, the sources and the lost reasons) and by a customer's history: a quote with no job keeps its own status; a quote whose job was cancelled counts as `cancelled` (not won money, not lost, outside the win rate); a quote with any other job is won, at the price of the version the job is on. Work booked, Today and the follow-ups already leave a cancelled job out, and a cancelled job can have no change to send, so the plan limit's exemption for sending a change never applies to it.
+
 `period` limits closed jobs and finished quotes only; a quote still waiting, work booked, quotes to follow up and the rate check always look at now. The queries are in `src/server/numbers/`, the shapes and wording in `src/lib/numbers.ts`, the screen in `src/app/app/more/numbers/`. The route tests are `tests/unit/server/numbers.test.ts` and the phone tests are `tests/e2e/numbers.spec.ts`. The math is in `packages/engine/src/insights*.ts`.
 
 ## One-tap facts
@@ -794,7 +802,8 @@ every code in its fixed order, zeros included:
 
 - `lostReasons`: `{ lost, lostValueCents, byReason: [{ reason, quotes, valueCents }], noReason }`.
   Lost is declined or expired, the same count as `quotes.lost`; an expired quote
-  goes under `noReason`. A quote with a job is won, so its reason never counts.
+  goes under `noReason`. A quote with a job is won (or cancelled, when the job
+  was cancelled), so its reason never counts.
 - `overReasons`: `{ jobs, ranOver, minutesOver, byReason: [{ reason, jobs, minutesOver }], noReason }`.
   A job ran over when its actual minutes over every stage are more than its
   quoted minutes; minutes over are summed exactly, then rounded once.

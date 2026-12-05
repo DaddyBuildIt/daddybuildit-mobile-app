@@ -119,9 +119,9 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
   const realDb = e.DATABASE_URL !== undefined;
   const testHooks = e.BB_TEST_HOOKS === "1" && !realDb;
 
-  // SESSION_SECRET: required with a real database, and in production mode
-  // except for the local browser-test setup (test hooks on PGlite).
-  const secretRequired = realDb || (production && !testHooks);
+  // SESSION_SECRET: required with a real database and in production mode,
+  // the browser tests included (they set their own made-up value).
+  const secretRequired = realDb || production;
   let sessionSecret = e.SESSION_SECRET;
   if (sessionSecret === undefined) {
     if (secretRequired) problems.push("SESSION_SECRET is required (at least 32 characters)");
@@ -132,21 +132,35 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     problems.push("SESSION_SECRET must not be the development value");
   }
 
-  // APP_URL: required in production mode, except for the browser-test setup.
+  // APP_URL: required in production mode, the browser tests included, so a
+  // hosted copy can never fall back to this machine's address by mistake.
   let appUrl = DEV_APP_URL;
   if (e.APP_URL) {
     appUrl = new URL(e.APP_URL).origin;
-  } else if (production && !testHooks) {
+  } else if (production) {
     problems.push("APP_URL is required in production (for example https://app.example.com)");
   }
   const url = new URL(appUrl);
   const secureCookies = url.protocol === "https:";
-  if (!secureCookies && (production || realDb) && !LOOPBACK.has(url.hostname)) {
+  const onThisMachine = LOOPBACK.has(url.hostname);
+  if (!secureCookies && (production || realDb) && !onThisMachine) {
     problems.push("APP_URL must be https, except on this machine (127.0.0.1 or localhost)");
   }
 
-  if (e.RATE_LIMIT_SCALE !== undefined && e.RATE_LIMIT_SCALE > 1 && realDb) {
+  // The two browser-test switches would show everyone's sign-in codes and lift
+  // the rate limits, so they work only when the app's address is this machine.
+  if (testHooks && !onThisMachine) {
+    problems.push(
+      "BB_TEST_HOOKS is only for the browser tests on this machine: APP_URL must be 127.0.0.1 or localhost",
+    );
+  }
+  const scaled = e.RATE_LIMIT_SCALE !== undefined && e.RATE_LIMIT_SCALE > 1;
+  if (scaled && realDb) {
     problems.push("RATE_LIMIT_SCALE is only for local tests and cannot be used with DATABASE_URL");
+  } else if (scaled && !onThisMachine) {
+    problems.push(
+      "RATE_LIMIT_SCALE is only for the browser tests on this machine: APP_URL must be 127.0.0.1 or localhost",
+    );
   }
 
   if (problems.length > 0) throw new ConfigError(problems);

@@ -211,9 +211,21 @@ app.auth_request_code(p_email text, p_code_hash text) returns text
 
 Stores a new code for `lower(trim(p_email))`, valid 10 minutes, and marks any
 earlier unused code for that address used. Returns `'sent'`, `'too_many'`
-(already 5 codes for that address in the last hour; nothing stored) or
-`'invalid_email'`. It does not send mail: the server sends the code (in
-development, through `app.outbox_add`).
+(already 5 codes for that address in the last hour, or, since 0011, 20 or more
+wrong tries on codes asked for by that address in the last 24 hours; nothing
+stored) or `'invalid_email'`. It does not send mail: the server sends the code
+(in development, through `app.outbox_add`).
+
+The daily cap counts wrong tries, not codes, so asking again and again or
+mistyping a few times never shuts a person out for the day; only four codes'
+worth of wrong guesses does. Only one code is open at a time, so at most
+20 + 4 = 24 wrong tries fit in any 24 hours: about 8,760 a year, against a
+6-number code a chance of at most 8,760 in 1,000,000 (under 0.9%) a year of
+guessing one, against roughly 600 tries a day (about 20% a year) before.
+Someone who knows an address can still ask for codes in its name (5 an hour,
+mail the person did not want, as before) and, by also typing 20 wrong codes,
+stop new codes to it for 24 hours; a person already signed in stays signed
+in (sessions last 30 days).
 
 ```sql
 app.auth_verify_code(p_email text, p_code_hash text, p_session_token_hash text, p_user_agent text)
@@ -257,11 +269,15 @@ error), makes the person its `owner`, and records a `signed_up` event. If the
 person already belongs to a shop it returns that shop's id and makes nothing,
 so a retry is harmless.
 
-`outbox_add` is the development and test mail sink: the mail adapter writes
+`outbox_add` is the mail sink (the only mail mode so far): the mail adapter writes
 each message to `app.email_outbox` instead of sending it. `p_kind` is a short
 code such as `sign_in_code` (`^[a-z][a-z0-9_]{1,40}$`). Tests and the
 development server read the outbox with the connection's own role (PGlite runs
-as a superuser); no application role can read it.
+as a superuser); no application role can read it. Since 0012 each call first
+deletes every message, to anyone, that is more than 30 days old (index
+`email_outbox_created_idx`), so the outbox keeps 30 days of mail for as long as
+any mail is written. There is no job runner; if no mail at all is written for a
+while, old mail waits for the next message.
 
 ### The customer's quote page (`bb_public`, through `withPublic`)
 
@@ -391,7 +407,7 @@ Trigger functions (`touch_updated_at`, `stamp_user`, `check_time_zone`,
 `rate_settings_before_insert`, `quote_versions_before_insert`,
 `quote_versions_frozen`, `quote_lines_frozen`, `require_sent_version`,
 `public_quotes_check`, `time_entries_guard`, `audit_row`,
-`share_links_start_unopened`) are executable by
+`share_links_start_unopened`, `public_quotes_frozen`, `share_links_guard`) are executable by
 no application role; triggers fire without that privilege.
 
 ## Rules the database enforces
@@ -408,6 +424,8 @@ These hold for every role, whatever the app does.
 | A link can never point at the version of a dropped change.                                                                                                                                                                                                                                                                                                                                                    | trigger `share_links_not_dropped`                                    | `BB005`                                                             |
 | A job's version changes only to the version of its own approved change that started from the version it had; a job with an open change cannot be closed or cancelled.                                                                                                                                                                                                                                         | trigger `jobs_change_guard`                                          | `BB007`                                                             |
 | The customer's copy can only point at a sent version and must equal its fingerprint, price (`total_cents`) and deposit.                                                                                                                                                                                                                                                                                       | trigger `public_quotes_check`                                        | `BB002`, `BB003`                                                    |
+| The customer's copy can never be updated or deleted once written, except with the whole shop.                                                                                                                                                                                                                                                                                                                 | trigger `public_quotes_frozen`                                       | `BB001`                                                             |
+| A link that was turned off stays off (`revoked_at` never changes once set), and a link never ends later than it did (`expires_at` only moves sooner).                                                                                                                                                                                                                                                         | trigger `share_links_guard`                                          | `BB008`                                                             |
 | Time entries are never deleted. The only update is setting `replaced_by_id`, once, to another entry on the same job; `replaced_at` is then set by the database.                                                                                                                                                                                                                                               | trigger `time_entries_guard` (+ grants)                              | `BB004` (`42501` for `bb_app`: no grant)                            |
 | One time entry per phone-made `client_id` per shop.                                                                                                                                                                                                                                                                                                                                                           | unique `(org_id, client_id)`                                         | `23505`                                                             |
 | A row can only point at rows of its own shop.                                                                                                                                                                                                                                                                                                                                                                 | composite foreign keys with `org_id`                                 | `23503`                                                             |
@@ -446,13 +464,13 @@ and `WITH CHECK`.
 | memberships      | SELECT                                                                                                            | member_select (select)                            |
 | organizations    | SELECT; UPDATE (default_deposit_percent, default_margin_percent, name, payment_link, quote_valid_days, time_zone) | member_select (select), owner_update (update)     |
 | privacy_requests | INSERT, SELECT, UPDATE                                                                                            | member_rows (all)                                 |
-| public_quotes    | DELETE, INSERT, SELECT                                                                                            | member_rows (all)                                 |
+| public_quotes    | INSERT, SELECT                                                                                                    | member_rows (all)                                 |
 | quote_lines      | DELETE, INSERT, SELECT, UPDATE                                                                                    | member_rows (all)                                 |
 | quote_versions   | DELETE, INSERT, SELECT, UPDATE                                                                                    | member_rows (all)                                 |
 | quotes           | DELETE, INSERT, SELECT, UPDATE                                                                                    | member_rows (all)                                 |
 | rate_settings    | INSERT, SELECT; UPDATE (is_current)                                                                               | member_rows (all)                                 |
 | sessions         |                                                                                                                   |                                                   |
-| share_links      | INSERT, SELECT; UPDATE (expires_at, revoked_at)                                                                   | member_rows (all)                                 |
+| share_links      | INSERT, SELECT; UPDATE (revoked_at)                                                                               | member_rows (all)                                 |
 | subscriptions    | SELECT                                                                                                            | member_rows (all)                                 |
 | suggestion_jobs  | INSERT, SELECT                                                                                                    | member_rows (all)                                 |
 | suggestions      | INSERT, SELECT; UPDATE (accepted_multiplier, decided_at, status)                                                  | member_rows (all)                                 |
@@ -1076,8 +1094,8 @@ A private link to one sent quote version. Only the SHA-256 of the long random to
 | org_id           | uuid                                     | no   | The shop. Personal data: no.                                                                                                          |
 | quote_version_id | uuid                                     | no   | The sent version the link shows. Personal data: no.                                                                                   |
 | token_hash       | text                                     | no   | SHA-256 (hex) of the random token in the link. The token itself is never stored. Personal data: no.                                   |
-| expires_at       | timestamp with time zone                 | no   | When the link stops working. Personal data: no.                                                                                       |
-| revoked_at       | timestamp with time zone                 | yes  | When the maker turned the link off, if they did. Personal data: no.                                                                   |
+| expires_at       | timestamp with time zone                 | no   | When the link stops working. It can only ever move sooner, never later. Personal data: no.                                            |
+| revoked_at       | timestamp with time zone                 | yes  | When the maker turned the link off, if they did. Once set it never changes, so a turned-off link stays off. Personal data: no.        |
 | created_at       | timestamp with time zone (default now()) | no   | When the link was made. Personal data: no.                                                                                            |
 | created_by       | uuid                                     | yes  | Who made it (set by the database to the signed-in user). Personal data: no.                                                           |
 | first_opened_at  | timestamp with time zone                 | yes  | When the customer first opened the link (set by the database when the customer's page reads it). Empty until then. Personal data: no. |
@@ -1100,9 +1118,14 @@ Checks:
 
 Since 0008 the three opened columns are written only by `app.public_quote_by_token_hash`: `bb_app` has no update on them, the trigger `share_links_start_unopened` resets them on every insert, and the audit log skips a change that touches only them.
 
+Since 0010 the trigger `share_links_guard` keeps, for every role, a link that
+was turned off off (`revoked_at` never changes once set) and a link's end from
+moving later (`expires_at` may only move sooner), SQLSTATE `BB008`. `bb_app`
+may update `revoked_at` only; no route changes `expires_at`.
+
 ### public_quotes
 
-The cleaned copy of a sent version that the customer may see. Never holds costs, hours, margin or the customer list. Personal data: yes (the reason for a change to a job, in the maker's words).
+The cleaned copy of a sent version that the customer may see. Never holds costs, hours, margin or the customer list. Never changed or deleted once written, except with the whole shop. Personal data: yes (the reason for a change to a job, in the maker's words).
 
 | Column              | Type                                     | Null | What it holds                                                                                                                                        |
 | ------------------- | ---------------------------------------- | ---- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -1141,6 +1164,11 @@ Checks:
 - `CHECK (((length(btrim(change_reason)) >= 1) AND (length(btrim(change_reason)) <= 1000)))`
 - `CHECK ((earlier_total_cents >= 0))`
 - `CHECK (((change_reason IS NULL) = (earlier_total_cents IS NULL)))`
+
+Since 0010 the trigger `public_quotes_frozen` refuses every update and delete
+of a copy, for every role (SQLSTATE `BB001`), except the delete that comes from
+deleting the whole shop. `bb_app` may only read and insert: sending writes the
+copy once, in the same transaction that freezes the version.
 
 ### subscriptions
 
@@ -1309,17 +1337,17 @@ Indexes (0008): `idempotency_keys_org_created_idx` on `(org_id, created_at)`, fo
 
 ### email_outbox
 
-Mail written by the development and test mail adapter instead of sending it. Written only through app.outbox_add. Personal data: yes.
+Mail written by the mail adapter instead of sending it (the only mail mode so far). Written only through app.outbox_add, which deletes each message once it is 30 days old. Personal data: yes.
 
-| Column     | Type                                     | Null | What it holds                                                                       |
-| ---------- | ---------------------------------------- | ---- | ----------------------------------------------------------------------------------- |
-| id         | uuid (default gen_random_uuid())         | no   | The message's id. Personal data: no.                                                |
-| to_email   | text                                     | no   | Who the message is for. Personal data: yes.                                         |
-| subject    | text                                     | no   | The subject line. Personal data: yes.                                               |
-| body       | text                                     | no   | The plain-text body, which may hold a sign-in code. Personal data: yes.             |
-| kind       | text                                     | no   | What the message is, for example sign_in_code or quote_approved. Personal data: no. |
-| created_at | timestamp with time zone (default now()) | no   | When the message was written. Personal data: no.                                    |
-| sent_at    | timestamp with time zone                 | yes  | When a real sender sent it; always null for the test sink. Personal data: no.       |
+| Column     | Type                                     | Null | What it holds                                                                                     |
+| ---------- | ---------------------------------------- | ---- | ------------------------------------------------------------------------------------------------- |
+| id         | uuid (default gen_random_uuid())         | no   | The message's id. Personal data: no.                                                              |
+| to_email   | text                                     | no   | Who the message is for. Personal data: yes.                                                       |
+| subject    | text                                     | no   | The subject line. Personal data: yes.                                                             |
+| body       | text                                     | no   | The plain-text body, which may hold a sign-in code. Personal data: yes.                           |
+| kind       | text                                     | no   | What the message is, for example sign_in_code or quote_approved. Personal data: no.               |
+| created_at | timestamp with time zone (default now()) | no   | When the message was written. The message is deleted once this is 30 days old. Personal data: no. |
+| sent_at    | timestamp with time zone                 | yes  | When a real sender sent it; always null for the test sink. Personal data: no.                     |
 
 Checks:
 
@@ -1327,6 +1355,8 @@ Checks:
 - `CHECK ((kind ~ '^[a-z][a-z0-9_]{1,40}$'::text))`
 - `CHECK (((length(subject) >= 1) AND (length(subject) <= 200)))`
 - `CHECK (((length(to_email) >= 3) AND (length(to_email) <= 254)))`
+
+Indexes (0012): `email_outbox_created_idx` on `(created_at)`, for deleting mail once it is 30 days old.
 
 ### files
 
@@ -1469,8 +1499,8 @@ restores").
 | `test/schema.test.ts`         | The schema builds from nothing and a second `migrate` changes nothing; a changed applied migration is refused; file naming, `set local role bb_owner`, no secrets or email addresses in migrations. From the catalogue: row security enabled and forced on every table; a `bb_app` policy on every shop table and no open policy for any application role; every table and column commented with its personal-data flag; role attributes and memberships; `bb_public` and `bb_auth` hold no table or column privilege; `bb_owner` owns everything; the exact EXECUTE list per function and role, nothing for `PUBLIC`, a fixed `search_path` everywhere; `org_id not null` on every shop table; every foreign key between shop tables includes `org_id`; every shop table points at `organizations` with cascade.                                                                                                                                                                                                                                                                                                                     |
 | `test/isolation.test.ts`      | For every shop-owned table the catalogue lists (so a new table is covered automatically), as a member of shop A on `bb_app`: sees exactly shop A's rows and none of shop B's; cannot update, move or delete a row of shop B (zero rows or refused, and the row is unchanged); cannot move its own row into shop B; cannot insert a row carrying shop B's id; for every foreign key between shop tables, cannot insert a row in shop A that points at a row of shop B (refused by that key, `23503`; where `bb_app` may not insert at all, refused with `42501` and the key is also proven as `bb_owner`), nor update a row to point there. Shop rows and people: the same for `organizations` and `users`. A user with no shop sees nothing but themself; `bb_app` with no or a malformed `app.user_id` sees nothing.                                                                                                                                                                                                                                                                                                                 |
 | `test/public.test.ts`         | `bb_public` reads one cleaned quote by its link's hash, with exactly the listed fields and no cost, hours, margin, labour, waste or customer contact anywhere; the same empty answer for a wrong, expired, revoked or malformed link; viewing is counted; it cannot select from any table or call any other function; approving records the exact fingerprint, consent wording, name, address and device, sets the quote approved, and a second approval returns the first; a wrong fingerprint, blank name or dead link writes nothing.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| `test/frozen.test.ts`         | A sent version and its lines cannot be changed, deleted or added to, by the shop, `bb_owner` or a superuser, and its fingerprint still matches; an unsent one can be edited and deleted, can be sent, and is then frozen; jobs and links need a sent version. Time entries cannot be edited or deleted (by anyone), only replaced once by another entry on the same job; a resent phone entry is refused; `logged_by` is always the signed-in user.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
-| `test/auth.test.ts`           | A code works once, for its address only; expires; locks after five wrong tries; a new code replaces the old; five codes an hour; a session is found by its token hash and gone after sign-out or expiry; purge; the first shop is made once and owned; none of the sign-in tables or functions is reachable by `bb_app` or `bb_public`, and `bb_auth` cannot touch the tables directly.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
+| `test/frozen.test.ts`         | A sent version and its lines cannot be changed, deleted or added to, by the shop, `bb_owner` or a superuser, and its fingerprint still matches; an unsent one can be edited and deleted, can be sent, and is then frozen; jobs and links need a sent version. Time entries cannot be edited or deleted (by anyone), only replaced once by another entry on the same job; a resent phone entry is refused; `logged_by` is always the signed-in user. The customer's copy (0010) cannot be changed or deleted by the shop (no privilege), `bb_owner` or a superuser, nor deleted and written again, and goes only with its whole shop; a turned-off link stays off and a link's end only moves sooner, for every role, while turning a link off and the customer's page marking it opened still work.                                                                                                                                                                                                                                                                                                                                   |
+| `test/auth.test.ts`           | A code works once, for its address only; expires; locks after five wrong tries; a new code replaces the old; five codes an hour; no new code for a day after 20 wrong tries, while asking often or mistyping a few times is never capped; a session is found by its token hash and gone after sign-out or expiry; purge; the first shop is made once and owned; none of the sign-in tables or functions is reachable by `bb_app` or `bb_public`, and `bb_auth` cannot touch the tables directly. Mail more than 30 days old, to anyone, is deleted when new mail is written (0012).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                   |
 | `test/delete-shop.test.ts`    | Only an owner can delete a shop; deleting shop A leaves no row of A in any shop-owned table, leaves every row of shop B byte-for-byte the same, keeps A's events with no shop id and no ids in their fields, and removes the people who were only in A with their sessions and codes.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
 | `test/records.test.ts`        | The audit log records who changed which columns (not values) and cannot be written by the shop; events refuse names, emails, free text, nesting and another shop's id.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `test/context.test.ts`        | `withUser`, `withPublic` and `withAuth` run as the restricted role (not a superuser) with the right user, and the connection is back to `postgres` with no user afterwards, also after a throw and when nested; invalid user ids are refused; the PGlite connection refuses re-entry; either connection rolls back a transaction whose error was swallowed, keeps the outer transaction when a savepoint fails, and reads values as documented.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
