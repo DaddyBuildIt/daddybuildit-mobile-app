@@ -18,6 +18,7 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "npm run test --workspaces --if-present",
     "test:pg": "npm run test:pg --workspaces --if-present",
+    "test:restore": "npm exec -w @benchbook/db -- vitest run test/restore.test.ts",
     "build": "npm run build --workspaces --if-present",
     "test:e2e": "npm run test:e2e --workspaces --if-present"
   },

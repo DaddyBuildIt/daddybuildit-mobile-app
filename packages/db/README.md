@@ -1387,6 +1387,85 @@ the database refuses it).
 | `test/approval-turns.test.ts` | A live link cannot approve a quote that is no longer open (draft, declined, expired, cancelled) or a version that has been replaced, and writes nothing; it works again once the newer version is gone; a quote approved by hand still takes the customer's own approval; an approved version keeps answering `already_approved`; the customer's page is told the shop's time zone; waste takes 0 to 1000 percent and no more.                                                                                                                                                                                                                                                                                                                                                                                        |
 | `test/real-server.test.ts`    | Only with `BB_TEST_PG_URL`. With the web app's own kind of login (no superuser, no inherit, a member of the three roles only): outside `withUser`, `withPublic` and `withAuth` it can read no table and call no function, cannot create a table and cannot become `bb_owner`; the three doors work; 90 requests at once on pooled connections each see only their own shop and every connection is clean afterwards; a request that throws leaves its connection clean for the next one. An approval and a shop's change to the same quote, on two connections at the same moment, take turns: the approval waits and then refuses the replaced version; the other way round, the shop waits and then sees the quote approved.                                                                                        |
 
+### A backup that restores
+
+Plan test 9 asks that a restore from backup into a scratch database succeeds.
+This check proves it on this machine, with the same throwaway server as above
+and the backup tools that come with Postgres 16:
+
+```bash
+BB_TEST_PG_URL="postgres://postgres@127.0.0.1:54329/postgres" npm run test:restore
+```
+
+It runs `test/restore.test.ts` alone (`test:pg` and `npm test` also pick the
+file up: `npm test` skips it without `BB_TEST_PG_URL`). The tools are looked
+for in `/usr/lib/postgresql/16/bin`; set `BB_PG_BIN_DIR` if they are elsewhere.
+
+What it does, in order:
+
+1. Makes a fresh database, applies every migration and the demo seed (two
+   invented shops).
+2. Takes a backup with `pg_dump` (custom format) and restores it with
+   `pg_restore --exit-on-error` into a second, empty database. Owners and
+   grants are kept; nothing is stripped.
+3. Reads both databases the same way and compares them: the tables, columns
+   and their notes (the "Personal data" comments), keys, checks, indexes,
+   triggers and functions; the number of rows in every table and a fingerprint
+   of every row; row security enabled and forced on every table; every policy;
+   every grant on tables, columns, schemas and functions, and the default
+   grants; and the record of applied migrations (every file, its checksum and
+   the time it was applied). One test changes the copy inside a transaction to
+   show the comparison notices a difference, then rolls it back.
+4. Signs in to the restored copy the way the web app does (a login that is only
+   a member of `bb_app`, `bb_public` and `bb_auth`). A person of shop A sees
+   only shop A, a person of shop B only shop B, a change aimed at the other
+   shop touches nothing, a person in no shop sees nothing, the customer's link
+   still opens one cleaned quote, and the login itself still reads no table.
+5. Drops both scratch databases, the login and the backup file afterwards,
+   also when a step fails, and fails the run if any is still there.
+
+Two small things the comparison allows for, because they are the same thing
+written another way: a rule's text with its brackets taken out (a restore may
+group the AND and OR of a check differently), and a schema whose grants are
+just its owner's, which the backup leaves out because it is what a new schema
+has anyway.
+
+What a restore onto a brand new server needs first. The backup holds one
+database. It does not hold roles, role memberships or passwords, because those
+belong to the whole server. Before `pg_restore`, as an administrator on the
+new server:
+
+- Create the four roles exactly as migration 0001 does, each with
+  `nologin nosuperuser nocreatedb nocreaterole noinherit noreplication nobypassrls`:
+  `bb_owner`, `bb_app`, `bb_public`, `bb_auth`. Without them the restore stops
+  at the first object that names one.
+- Make sure the administrator doing the restore may act as `bb_owner`
+  (`grant bb_owner to <administrator>`), because the restore hands each object
+  to `bb_owner`. A superuser needs nothing more. On a hosted database whose
+  administrator is not a superuser this is to be checked.
+- After the restore, create the web app's login again and grant it the three
+  roles (see "Connecting in production"). Its password is set there and never
+  goes in the backup, the code or a document.
+- Restore into an empty database on the same major version (16). The extra roles and settings a host adds on its own are not part of this.
+
+What it does not prove:
+
+- A restore on the hosted database. That is still owed, and waits for the
+  owner to pick and open one. The host's own backup service, its schedule and
+  its way of restoring are different tools, and are to be checked there.
+- That a backup is taken every day, or that point-in-time recovery works.
+- Anything about data of real size: the demo shops are tiny, so how long a
+  restore takes is not measured.
+- Files kept outside the database (receipt photos on disk or in object
+  storage): the `files` table is restored, the photos it points at are not part
+  of a database backup.
+- That a restore onto a server with no roles at all works: the check uses a
+  server that already has the roles, as the other real-server tests do. The
+  steps above are written down, not run.
+
+Last run: 2026-12-05, PostgreSQL 16.15 on this machine: 9 tests passed in about
+3 seconds.
+
 ## Demo data
 
 `seedDemo(db)` fills an empty, migrated database with two invented shops
