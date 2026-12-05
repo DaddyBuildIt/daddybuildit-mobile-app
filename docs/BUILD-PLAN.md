@@ -57,6 +57,25 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [ ] 14. Plans and paying for the app. Proposed, not decided: free until a
       shop has closed 3 jobs, then one monthly plan. Waits for the owner's
       price and his yes to Stripe
+- [ ] 15. The website front door. The owner asked on 2026-12-05 whether this
+      should be sold as a plugin, MCP or API for makers' own websites.
+      Proposed: the app stays the back of the shop (hours and receipts are
+      logged in the workshop, which a website cannot see), and the first thing
+      a maker installs is a quote request on their own site that feeds it
+  - [ ] 15a. Quote requests: a request page for each shop and a button any
+        website can embed with one line. A request lands in the app and
+        becomes a draft quote. Needs a migration and a public route, so it
+        follows the change-order database work
+  - [ ] 15b. A price range on the request page, worked from the shop's own
+        closed jobs of that kind, switched on by the maker for each kind of
+        work
+  - [ ] 15c. The API written down for other software (a description of
+        `/api/v1`), and access keys a maker can make and revoke
+  - [ ] 15d. A connector (MCP) so a maker's own AI assistant can read their
+        numbers and draft a quote, at the maker's choice. Not an AI feature
+        inside the product
+  - Store listings (Shopify, WordPress and the like) need accounts and a
+    review by each store, so they wait for the owner's yes
 
 ## Notes
 
