@@ -6,6 +6,7 @@ import { cookieName } from "./auth";
 import { getConfig } from "./config";
 import { resolveShop, resolveUser, type ShopContext, type UserContext } from "./context";
 import { getDb } from "./db";
+import { clientAddress } from "./client-address";
 import { getRateLimiter, RULES, scaled, type Rule } from "./rate-limit";
 
 /**
@@ -45,12 +46,20 @@ export class ApiError extends Error {
   }
 }
 
-/** A response with a status other than 200, or with extra headers. */
+/**
+ * A response with a status other than 200, or with extra headers.
+ *
+ * `replayBody` is for an answer that holds something shown only once (a new
+ * quote link): on an idempotent route, that is what is stored and what a
+ * repeat with the same Idempotency-Key gets, instead of `body`. So the secret
+ * is never written to the database.
+ */
 export class Reply {
   constructor(
     readonly status: number,
     readonly body: unknown,
     readonly headers: [string, string][] = [],
+    readonly replayBody?: unknown,
   ) {}
 }
 
@@ -227,19 +236,7 @@ function isJson(req: Request): boolean {
   return type === "application/json";
 }
 
-/**
- * The caller's network address, for per-address limits. The last entry of
- * X-Forwarded-For is the one added by the nearest proxy (Next itself fills
- * it from the connection when it is missing). See docs/DECISIONS.md for what
- * to check when the app is hosted.
- */
-export function clientAddress(req: Request): string {
-  const parts = (req.headers.get("x-forwarded-for") ?? "")
-    .split(",")
-    .map((p) => p.trim())
-    .filter(Boolean);
-  return parts.at(-1)?.slice(0, 64) || "unknown";
-}
+export { clientAddress } from "./client-address";
 
 async function limit(key: string, rule: Rule): Promise<void> {
   const verdict = await getRateLimiter().hit(key, scaled(rule));
@@ -292,7 +289,8 @@ export interface RouteSpec<
 > {
   /**
    * "shop": signed in with a shop (most routes). "user": signed in, shop or
-   * not. "none": anyone (sign-in routes only), limited per client address.
+   * not. "none": anyone (the sign-in routes and the customer's approval), limited per
+   * client address.
    */
   auth: A;
   body?: B;
@@ -307,8 +305,11 @@ export interface RouteSpec<
    * may resend after losing signal).
    */
   idempotency?: A extends "shop" ? "optional" | "required" : never;
-  /** "none" routes: "signIn" for the stricter sign-in limit. */
-  rateLimit?: A extends "none" ? "signIn" | "public" : never;
+  /**
+   * "none" routes: "signIn" for the stricter sign-in limit, "approve" for the
+   * customer's approval (the tightest), "public" (the default) otherwise.
+   */
+  rateLimit?: A extends "none" ? "signIn" | "approve" | "public" : never;
   /** Largest body accepted, in bytes. Default 16 KB. */
   maxBodyBytes?: number;
   handler: (ctx: HandlerContext<A, Out<B>, Out<Q>, Out<P>>) => Promise<unknown>;
@@ -364,10 +365,14 @@ function define<
       const address = clientAddress(req);
       let userCtx: UserContext | null = null;
       if (spec.auth === "none") {
-        await limit(
-          `${spec.rateLimit === "signIn" ? "signin" : "public"}:${address}`,
-          spec.rateLimit === "signIn" ? RULES.signInPerAddress : RULES.publicPerAddress,
-        );
+        const kind = spec.rateLimit ?? "public";
+        const rule =
+          kind === "signIn"
+            ? RULES.signInPerAddress
+            : kind === "approve"
+              ? RULES.approvePerAddress
+              : RULES.publicPerAddress;
+        await limit(`${kind}:${address}`, rule);
       } else {
         userCtx = await resolveUser(token);
         if (!userCtx) throw signedOut();
@@ -533,10 +538,12 @@ async function idempotent(
       if (answer instanceof FileReply) return toResponse(answer); // a file is never stored
       const reply = normalize(answer);
       if (reply.status < 300) {
+        // An answer with a secret shown once stores its replay body instead (see Reply).
+        const keep = reply.replayBody !== undefined ? reply.replayBody : reply.body;
         await tx.query(
           `insert into app.idempotency_keys (org_id, key, request_fingerprint, response_status, response_body)
            values ($1, $2, $3, $4, $5::jsonb)`,
-          [shop.shop.id, key, fingerprint, reply.status, JSON.stringify(reply.body ?? null)],
+          [shop.shop.id, key, fingerprint, reply.status, JSON.stringify(keep ?? null)],
         );
       }
       return json(reply.status, reply.body, reply.headers);

@@ -1,7 +1,7 @@
 # @benchbook/web
 
 The Next.js app: maker screens under `/app`, the API under `/api/v1`, sign-in,
-and (later) the customer's quote page. Run everything from the repository
+and the customer's quote page (`/q/<token>`). Run everything from the repository
 root (`npm run dev -w @benchbook/web` for a local server on port 3200).
 
 This page is for builders. Follow it as written.
@@ -93,6 +93,14 @@ What the wrapper has already done when your handler runs:
 Every answer is JSON with `Cache-Control: no-store`, except a file to save
 (next section).
 
+### An answer that holds a secret shown once
+
+Return `new Reply(status, body, headers, replayBody)`. On an idempotent route
+the wrapper answers with `body` the first time but stores `replayBody`, so a
+repeat with the same Idempotency-Key gets `replayBody` and the secret never
+reaches the database. Sending a quote and making a link use it: the repeat
+gets `link.url: null`.
+
 ### Answering with a file
 
 Return a `FileReply(filename, contentType, text)` instead of an object and the
@@ -106,11 +114,11 @@ export (`src/app/api/v1/export/route.ts`) is the example.
 
 `auth` is one of:
 
-| `auth`   | Handler gets                                             | Use for                         |
-| -------- | -------------------------------------------------------- | ------------------------------- |
-| `"shop"` | `user`, `shop` (`id`, `name`, `timeZone`), `role`, `run` | Almost everything               |
-| `"user"` | `user`, `token`                                          | Before a shop exists (`/shops`) |
-| `"none"` | `sessionToken`, `clientAddress`                          | The sign-in routes only         |
+| `auth`   | Handler gets                                             | Use for                             |
+| -------- | -------------------------------------------------------- | ----------------------------------- |
+| `"shop"` | `user`, `shop` (`id`, `name`, `timeZone`), `role`, `run` | Almost everything                   |
+| `"user"` | `user`, `token`                                          | Before a shop exists (`/shops`)     |
+| `"none"` | `sessionToken`, `clientAddress`                          | Sign-in and the customer's approval |
 
 ## The shop and the database
 
@@ -242,6 +250,41 @@ test("the quotes list loads", async ({ page, as }) => {
   reads the shop and role itself with `resolveShop`.
 - `GET /api/v1/activity` pages `audit_log`. The app cannot write to that table
   (the database does, by trigger), so there is no helper for it.
+
+## Sending a quote and the customer's page
+
+The server side is `src/server/quotes/sending.ts` (send, links, new version,
+settle by hand) and `src/server/public-quote.ts` (the customer's read and
+approval, through `withPublic`).
+
+| Route                                                 | Body                                           | Answer                                                                                       |
+| ----------------------------------------------------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| `POST /api/v1/quotes/[id]/send` (key required)        | `{ fingerprint }` (the one previewed)          | 201 `{ quote, link: { url, expiresAt, shownNow } }`                                          |
+| `GET /api/v1/quotes/[id]/links`                       |                                                | `{ links: [{ versionNo, createdAt, expiresAt, revokedAt, state }] }`                         |
+| `POST /api/v1/quotes/[id]/links` (key required)       | `{}`                                           | 201 `{ link, links }`                                                                        |
+| `DELETE /api/v1/quotes/[id]/links`                    | `{}`                                           | `{ turnedOff, links }`                                                                       |
+| `POST /api/v1/quotes/[id]/versions` (key required)    | `{}`                                           | 201 `{ quote, linksTurnedOff }`                                                              |
+| `POST /api/v1/quotes/[id]/close`                      | `{ outcome: approved, declined or cancelled }` | `{ quote, sent }`                                                                            |
+| `GET`, `PUT /api/v1/shop/quote-settings`              | `{ paymentLink, quoteValidDays }` (owners)     | `{ settings }`                                                                               |
+| `POST /api/v1/public/quotes/approve` (`auth: "none"`) | `{ token, fingerprint, typedName }`            | 200 `{ status, approvedAt }`, 404 `link_not_active`, 409 `quote_changed`, 400 `invalid_name` |
+
+Rules that must hold:
+
+- **A link's token is never stored, logged, put in an event or in an error
+  message.** Only `sha256Hex(token)` goes to the database. The full link is
+  built from APP_URL with `linkUrl`, never from a request header.
+- **Every link that does not work looks the same** to the customer: one page,
+  status 404, one title. Check the shape with `isTokenShape` before any
+  database call.
+- The customer's page never looks at the session, so it is the same for
+  anyone who opens it.
+- A customer can never approve a replaced version: starting a new version,
+  declining and cancelling turn the links off.
+- Making a job (the next slice): an approved quote has status `approved`.
+  If the customer approved, `approvals` has the row for the approved version
+  (`quote_version_id`, typed name, time). If the maker marked it approved by
+  hand, there is no approval row: use the newest sent version. Either way the
+  job points at a sent version, which the database requires.
 
 ## Route tests on a real Postgres server
 

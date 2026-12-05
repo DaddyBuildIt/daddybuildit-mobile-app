@@ -238,7 +238,7 @@ export async function getCustomerCopy(tx: Db, shopId: string, quoteId: string) {
 // ---------------------------------------------------------------------------
 
 /** What is stored for one priced version. */
-interface Priced {
+export interface Priced {
   input: QuoteInput;
   result: QuoteResult;
   priceCents: number;
@@ -254,6 +254,12 @@ function price(body: Parameters<typeof buildInput>[0], shopRateCents: number): P
     priceCents: result.priceCents,
     depositCents: result.depositCents ?? 0,
   };
+}
+
+/** Prices an exact engine input (a sent version's, with the rate swapped for today's, say). */
+export function priceInput(input: QuoteInput): Priced {
+  const result = priceQuote(input);
+  return { input, result, priceCents: result.priceCents, depositCents: result.depositCents ?? 0 };
 }
 
 /** The `quote_lines` rows for a version: materials, then labour, then extras, in order. */
@@ -371,7 +377,8 @@ export async function createQuote(
   return (await getQuoteDetail(tx, shopId, quoteId))!;
 }
 
-async function insertVersion(
+/** Adds a new draft version (the next version number) with its lines and fingerprint. */
+export async function insertVersion(
   tx: Db,
   shopId: string,
   quoteId: string,

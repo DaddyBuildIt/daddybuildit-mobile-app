@@ -36,6 +36,12 @@ describe("recordEvent", () => {
       "quote_created",
       "quote_deleted",
       "export_made",
+      "quote_sent",
+      "quote_link_made",
+      "quote_links_turned_off",
+      "quote_version_started",
+      "quote_closed_by_hand",
+      "quote_settings_saved",
     ]);
   });
 

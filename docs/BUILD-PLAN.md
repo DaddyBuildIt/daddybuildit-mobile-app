@@ -20,12 +20,13 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [x] 4. Phone prototype: the core loop for one shop, published as a private artifact
 - [x] 5. Sign-in (emailed one-time code), shops and members, request context
 - [x] 6. Shop rate, kinds of job, customers
-- [ ] 7. Quotes: builder, versions, send, the customer's page, approval
+- [x] 7. Quotes: builder, versions, send, the customer's page, approval
 - [ ] 8. Jobs: timer with no signal, time entries, expenses, deposit marked, change orders
   - [x] 8a. On the phone: the outbox that saves with no signal and sends once,
         the running timer, the "waiting to send" note, receipt file storage
         (`apps/web/src/lib/offline/README.md` holds the contract for the routes)
   - [ ] 8b. The job routes and screens that use them
+  - [ ] 8c. A timer page that opens with no signal (service worker)
 - [ ] 9. Close-out and suggestions
 - [x] 10. Export, delete account, events, audit log
 - [ ] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop
@@ -58,6 +59,19 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - A wrong sign-in code says how many tries are left only when a live code
   exists, which reveals that a code was asked for in the last 10 minutes.
 - The browser tests run in Chromium only. An iPhone (WebKit) run is still owed.
+- A customer who approves at the same moment the maker starts a new version
+  can leave the quote approved with a draft version 2 beside it. Links are
+  turned off when a new version starts, which covers all but that instant;
+  the database's approve function should also check for a newer version.
+- The customer's page shows times in US Eastern Time, because the customer's
+  copy of a quote does not carry the shop's time zone. Carrying it needs a
+  migration.
+- The customer's link has its token in the web address, so the host's request
+  logs will hold it. When hosting is chosen, keep `/q/` paths out of logs or
+  treat those logs as private.
+- A timer survives a reload, but the app cannot open at all with no signal
+  (there is no service worker yet). A small timer page that opens with no
+  signal is slice 8c.
 - The content policy still allows inline scripts.
 - `packages/db/src/migrate.ts` finds its folder in a way the web build cannot
   bundle; a small build-time loader in `apps/web/scripts` works around it.

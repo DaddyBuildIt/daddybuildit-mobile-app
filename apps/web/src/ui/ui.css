@@ -720,6 +720,8 @@
 }
 .bb-checklist__row {
   display: flex;
+  /* At 320px with big text, "Done" moves under the step instead of pushing the page wide. */
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-3);
   min-height: var(--touch);

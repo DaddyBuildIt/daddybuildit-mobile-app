@@ -190,7 +190,9 @@ test.describe("quotes", () => {
     ]) {
       await expect(page.locator("body")).not.toContainText(secret);
     }
-    await expect(page.getByText("Sending this to your customer comes next.")).toBeVisible();
+    // Under the preview, the send step (not used here: this draft goes on to be deleted).
+    await expect(page.getByRole("heading", { name: "Send this quote" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Send and make the link" })).toBeVisible();
 
     // Rounding up to the next $5 gives $620.00.
     await page.getByRole("link", { name: "Back to the quote" }).first().click();

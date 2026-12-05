@@ -40,6 +40,19 @@ const SECURITY_HEADERS = [
   { key: "Strict-Transport-Security", value: "max-age=31536000; includeSubDomains" },
 ];
 
+/**
+ * The customer's quote page and the public approve call carry a private link
+ * token. On top of the headers above: send no Referer anywhere (so the token
+ * never leaks to another site, the shop's payment page included), ask search
+ * engines not to index or follow, and never cache. These come after the
+ * headers above, so for these paths they replace the general Referrer-Policy.
+ */
+const PRIVATE_LINK_HEADERS = [
+  { key: "Referrer-Policy", value: "no-referrer" },
+  { key: "X-Robots-Tag", value: "noindex, nofollow" },
+  { key: "Cache-Control", value: "no-store" },
+];
+
 const nextConfig: NextConfig = {
   // Packages built in this repository. Next compiles them with the app.
   transpilePackages: ["@benchbook/engine", "@benchbook/db"],
@@ -59,7 +72,11 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {
-    return [{ source: "/:path*", headers: SECURITY_HEADERS }];
+    return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
+      { source: "/q/:path*", headers: PRIVATE_LINK_HEADERS },
+      { source: "/api/v1/public/:path*", headers: PRIVATE_LINK_HEADERS },
+    ];
   },
 };
 

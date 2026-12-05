@@ -32,6 +32,10 @@ export const RULES = {
   signInPerAddress: { limit: 20, windowMs: 10 * 60_000 },
   /** Any other call made without signing in, per client address. */
   publicPerAddress: { limit: 60, windowMs: 60_000 },
+  /** A customer approving a quote, per client address. Tight: a person approves once. */
+  approvePerAddress: { limit: 10, windowMs: 10 * 60_000 },
+  /** Opening a customer's quote page (/q/...), per client address. */
+  quotePagePerAddress: { limit: 60, windowMs: 60_000 },
   /** Any signed-in call, per person. */
   perUser: { limit: 120, windowMs: 60_000 },
   /** Any signed-in call, per shop (everyone in it together). */
