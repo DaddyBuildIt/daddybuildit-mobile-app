@@ -44,6 +44,7 @@ export function moreView(ctx: Ctx): View {
       "shoprate",
       "more-shoprate",
     ),
+    item("Your numbers", "What your jobs and quotes say", "numbers", "more-numbers"),
     item("Kinds of job", `${store.state.shop.kinds.length} kinds`, "kinds", "more-kinds"),
     item("Stages", `${store.state.shop.stages.length} stages`, "stages", "more-stages"),
     item(

@@ -141,6 +141,9 @@ export function todayView(ctx: Ctx): View {
       }),
     );
   }
+  parts.push(
+    linkBtn("Your numbers", "numbers", { variant: "secondary", block: true, id: "today-numbers" }),
+  );
   if (store.state.shop.mode === "none") parts.push(notice("info", null, "Nothing here yet."));
   return stack(parts);
 }

@@ -1,0 +1,630 @@
+{
+  "shop": {
+    "mode": "real",
+    "rate": {
+      "overheadMonthly": "1100",
+      "payYear": "55000",
+      "helperYear": "",
+      "weeks": "48",
+      "hours": "40",
+      "billable": "50"
+    },
+    "kinds": ["Dining table", "Bookshelf", "Cabinet", "Small piece"],
+    "stages": ["Design", "Milling", "Joinery", "Sanding", "Finish"],
+    "updatedAt": "2026-11-02T12:00:00.002Z"
+  },
+  "misc": {
+    "timer": null,
+    "accepted": {},
+    "dismissed": {},
+    "updatedAt": "1970-01-01T00:00:00.000Z"
+  },
+  "quotes": {
+    "qmxardjoe150ou": {
+      "id": "qmxardjoe150ou",
+      "jobName": "Test table",
+      "kind": "Dining table",
+      "description": "",
+      "draft": null,
+      "versions": [
+        {
+          "n": 1,
+          "lockedAt": "2026-11-02T12:00:00.006Z",
+          "input": {
+            "shopRateCents": 7104,
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Oak",
+                "quantity": 10,
+                "unit": "board_foot",
+                "unitCostCents": 800,
+                "wastePercent": 10
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Joinery", "minutes": 360 },
+              { "id": "l2", "stage": "Finish", "minutes": 120 }
+            ],
+            "extras": [],
+            "marginPercent": 30,
+            "finalRounding": "none",
+            "depositPercent": 50
+          },
+          "result": {
+            "engineVersion": "1.0.1",
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Oak",
+                "quantity": 10,
+                "unit": "board_foot",
+                "unitCostCents": 800,
+                "wastePercent": 10,
+                "totalCents": 8800
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Joinery", "minutes": 360, "totalCents": 42624 },
+              { "id": "l2", "stage": "Finish", "minutes": 120, "totalCents": 14208 }
+            ],
+            "extras": [],
+            "labourByStage": [
+              { "stage": "Joinery", "minutes": 360, "totalCents": 42624 },
+              { "stage": "Finish", "minutes": 120, "totalCents": 14208 }
+            ],
+            "labourMinutes": 480,
+            "materialsSubtotalCents": 8800,
+            "labourSubtotalCents": 56832,
+            "extrasSubtotalCents": 0,
+            "costCents": 65632,
+            "marginPercent": 30,
+            "priceBeforeRoundingCents": 93760,
+            "finalRounding": "none",
+            "roundingCents": 0,
+            "priceCents": 93760,
+            "profitCents": 28128,
+            "trueMarginPercent": 30,
+            "trueMarkupPercent": 42.86,
+            "depositPercent": 50,
+            "depositCents": 46880,
+            "balanceCents": 46880,
+            "working": [
+              {
+                "label": "Oak (material)",
+                "formula": "10 board feet x $8.00 a unit x (1 + 10% waste)",
+                "value": "$88.00"
+              },
+              {
+                "label": "Joinery (labour)",
+                "formula": "360 minutes / 60 x $71.04 an hour",
+                "value": "$426.24"
+              },
+              {
+                "label": "Finish (labour)",
+                "formula": "120 minutes / 60 x $71.04 an hour",
+                "value": "$142.08"
+              },
+              { "label": "Materials", "formula": "$88.00", "value": "$88.00" },
+              { "label": "Labour", "formula": "$426.24 + $142.08", "value": "$568.32" },
+              { "label": "Extras", "formula": "nothing entered", "value": "$0.00" },
+              {
+                "label": "Job cost",
+                "formula": "$88.00 materials + $568.32 labour + $0.00 extras",
+                "value": "$656.32"
+              },
+              {
+                "label": "Price at 30% margin",
+                "formula": "$656.32 / (1 - 0.3)",
+                "value": "$937.60"
+              },
+              { "label": "Profit", "formula": "$937.60 price - $656.32 cost", "value": "$281.28" },
+              {
+                "label": "Margin (profit as a share of the price)",
+                "formula": "$281.28 / $937.60",
+                "value": "30%"
+              },
+              {
+                "label": "Markup (profit as a share of the cost)",
+                "formula": "$281.28 / $656.32",
+                "value": "42.86%"
+              },
+              { "label": "Deposit", "formula": "50% of $937.60", "value": "$468.80" },
+              {
+                "label": "Balance due later",
+                "formula": "$937.60 - $468.80 deposit",
+                "value": "$468.80"
+              }
+            ]
+          },
+          "canonical": "{\"depositPercent\":50,\"engineVersion\":\"1.0.1\",\"extras\":[],\"finalRounding\":\"none\",\"labour\":[{\"id\":\"l1\",\"minutes\":360,\"stage\":\"Joinery\"},{\"id\":\"l2\",\"minutes\":120,\"stage\":\"Finish\"}],\"marginPercent\":30,\"materials\":[{\"id\":\"m1\",\"name\":\"Oak\",\"quantity\":10,\"unit\":\"board_foot\",\"unitCostCents\":800,\"wastePercent\":10}],\"shopRateCents\":7104}",
+          "fingerprint": "b82a227f14e65d1a5842dfd81f7cae55f08c118b344f0cab4ae1e3ac8729e5d2",
+          "engineVersion": "1.0.1",
+          "customer": { "jobName": "Test table", "description": "", "included": ["Oak"] }
+        }
+      ],
+      "approvedAt": "2026-11-02T12:00:00.008Z",
+      "approvedVersion": 1,
+      "jobId": "jmxardjst2w3sg",
+      "createdAt": "2026-11-02T12:00:00.003Z",
+      "updatedAt": "2026-11-02T12:00:00.011Z"
+    },
+    "qmxardjst3m2nl": {
+      "id": "qmxardjst3m2nl",
+      "jobName": "Test shelf",
+      "kind": "Bookshelf",
+      "description": "",
+      "draft": null,
+      "versions": [
+        {
+          "n": 1,
+          "lockedAt": "2026-11-02T12:00:00.018Z",
+          "input": {
+            "shopRateCents": 7104,
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Oak",
+                "quantity": 10,
+                "unit": "board_foot",
+                "unitCostCents": 500,
+                "wastePercent": 10
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Joinery", "minutes": 180 },
+              { "id": "l2", "stage": "Finish", "minutes": 120 }
+            ],
+            "extras": [],
+            "marginPercent": 30,
+            "finalRounding": "none",
+            "depositPercent": 50
+          },
+          "result": {
+            "engineVersion": "1.0.1",
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Oak",
+                "quantity": 10,
+                "unit": "board_foot",
+                "unitCostCents": 500,
+                "wastePercent": 10,
+                "totalCents": 5500
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Joinery", "minutes": 180, "totalCents": 21312 },
+              { "id": "l2", "stage": "Finish", "minutes": 120, "totalCents": 14208 }
+            ],
+            "extras": [],
+            "labourByStage": [
+              { "stage": "Joinery", "minutes": 180, "totalCents": 21312 },
+              { "stage": "Finish", "minutes": 120, "totalCents": 14208 }
+            ],
+            "labourMinutes": 300,
+            "materialsSubtotalCents": 5500,
+            "labourSubtotalCents": 35520,
+            "extrasSubtotalCents": 0,
+            "costCents": 41020,
+            "marginPercent": 30,
+            "priceBeforeRoundingCents": 58600,
+            "finalRounding": "none",
+            "roundingCents": 0,
+            "priceCents": 58600,
+            "profitCents": 17580,
+            "trueMarginPercent": 30,
+            "trueMarkupPercent": 42.86,
+            "depositPercent": 50,
+            "depositCents": 29300,
+            "balanceCents": 29300,
+            "working": [
+              {
+                "label": "Oak (material)",
+                "formula": "10 board feet x $5.00 a unit x (1 + 10% waste)",
+                "value": "$55.00"
+              },
+              {
+                "label": "Joinery (labour)",
+                "formula": "180 minutes / 60 x $71.04 an hour",
+                "value": "$213.12"
+              },
+              {
+                "label": "Finish (labour)",
+                "formula": "120 minutes / 60 x $71.04 an hour",
+                "value": "$142.08"
+              },
+              { "label": "Materials", "formula": "$55.00", "value": "$55.00" },
+              { "label": "Labour", "formula": "$213.12 + $142.08", "value": "$355.20" },
+              { "label": "Extras", "formula": "nothing entered", "value": "$0.00" },
+              {
+                "label": "Job cost",
+                "formula": "$55.00 materials + $355.20 labour + $0.00 extras",
+                "value": "$410.20"
+              },
+              {
+                "label": "Price at 30% margin",
+                "formula": "$410.20 / (1 - 0.3)",
+                "value": "$586.00"
+              },
+              { "label": "Profit", "formula": "$586.00 price - $410.20 cost", "value": "$175.80" },
+              {
+                "label": "Margin (profit as a share of the price)",
+                "formula": "$175.80 / $586.00",
+                "value": "30%"
+              },
+              {
+                "label": "Markup (profit as a share of the cost)",
+                "formula": "$175.80 / $410.20",
+                "value": "42.86%"
+              },
+              { "label": "Deposit", "formula": "50% of $586.00", "value": "$293.00" },
+              {
+                "label": "Balance due later",
+                "formula": "$586.00 - $293.00 deposit",
+                "value": "$293.00"
+              }
+            ]
+          },
+          "canonical": "{\"depositPercent\":50,\"engineVersion\":\"1.0.1\",\"extras\":[],\"finalRounding\":\"none\",\"labour\":[{\"id\":\"l1\",\"minutes\":180,\"stage\":\"Joinery\"},{\"id\":\"l2\",\"minutes\":120,\"stage\":\"Finish\"}],\"marginPercent\":30,\"materials\":[{\"id\":\"m1\",\"name\":\"Oak\",\"quantity\":10,\"unit\":\"board_foot\",\"unitCostCents\":500,\"wastePercent\":10}],\"shopRateCents\":7104}",
+          "fingerprint": "b7bcbee8f18381b55455b72ebf5437d2f49bc7c2afca76960cfc24b3843c06c9",
+          "engineVersion": "1.0.1",
+          "customer": { "jobName": "Test shelf", "description": "", "included": ["Oak"] }
+        }
+      ],
+      "approvedAt": "2026-11-02T12:00:00.020Z",
+      "approvedVersion": 1,
+      "jobId": "jmxardjsx4byux",
+      "createdAt": "2026-11-02T12:00:00.015Z",
+      "updatedAt": "2026-11-02T12:00:00.023Z"
+    },
+    "qmxardjsx58b56": {
+      "id": "qmxardjsx58b56",
+      "jobName": "Test cabinet",
+      "kind": "Cabinet",
+      "description": "",
+      "draft": null,
+      "versions": [
+        {
+          "n": 1,
+          "lockedAt": "2026-11-02T12:00:00.028Z",
+          "input": {
+            "shopRateCents": 7104,
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Oak",
+                "quantity": 10,
+                "unit": "board_foot",
+                "unitCostCents": 900,
+                "wastePercent": 10
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Joinery", "minutes": 300 },
+              { "id": "l2", "stage": "Finish", "minutes": 120 }
+            ],
+            "extras": [],
+            "marginPercent": 30,
+            "finalRounding": "none",
+            "depositPercent": 50
+          },
+          "result": {
+            "engineVersion": "1.0.1",
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Oak",
+                "quantity": 10,
+                "unit": "board_foot",
+                "unitCostCents": 900,
+                "wastePercent": 10,
+                "totalCents": 9900
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Joinery", "minutes": 300, "totalCents": 35520 },
+              { "id": "l2", "stage": "Finish", "minutes": 120, "totalCents": 14208 }
+            ],
+            "extras": [],
+            "labourByStage": [
+              { "stage": "Joinery", "minutes": 300, "totalCents": 35520 },
+              { "stage": "Finish", "minutes": 120, "totalCents": 14208 }
+            ],
+            "labourMinutes": 420,
+            "materialsSubtotalCents": 9900,
+            "labourSubtotalCents": 49728,
+            "extrasSubtotalCents": 0,
+            "costCents": 59628,
+            "marginPercent": 30,
+            "priceBeforeRoundingCents": 85183,
+            "finalRounding": "none",
+            "roundingCents": 0,
+            "priceCents": 85183,
+            "profitCents": 25555,
+            "trueMarginPercent": 30,
+            "trueMarkupPercent": 42.86,
+            "depositPercent": 50,
+            "depositCents": 42592,
+            "balanceCents": 42591,
+            "working": [
+              {
+                "label": "Oak (material)",
+                "formula": "10 board feet x $9.00 a unit x (1 + 10% waste)",
+                "value": "$99.00"
+              },
+              {
+                "label": "Joinery (labour)",
+                "formula": "300 minutes / 60 x $71.04 an hour",
+                "value": "$355.20"
+              },
+              {
+                "label": "Finish (labour)",
+                "formula": "120 minutes / 60 x $71.04 an hour",
+                "value": "$142.08"
+              },
+              { "label": "Materials", "formula": "$99.00", "value": "$99.00" },
+              { "label": "Labour", "formula": "$355.20 + $142.08", "value": "$497.28" },
+              { "label": "Extras", "formula": "nothing entered", "value": "$0.00" },
+              {
+                "label": "Job cost",
+                "formula": "$99.00 materials + $497.28 labour + $0.00 extras",
+                "value": "$596.28"
+              },
+              {
+                "label": "Price at 30% margin",
+                "formula": "$596.28 / (1 - 0.3)",
+                "value": "$851.83"
+              },
+              { "label": "Profit", "formula": "$851.83 price - $596.28 cost", "value": "$255.55" },
+              {
+                "label": "Margin (profit as a share of the price)",
+                "formula": "$255.55 / $851.83",
+                "value": "30%"
+              },
+              {
+                "label": "Markup (profit as a share of the cost)",
+                "formula": "$255.55 / $596.28",
+                "value": "42.86%"
+              },
+              { "label": "Deposit", "formula": "50% of $851.83", "value": "$425.92" },
+              {
+                "label": "Balance due later",
+                "formula": "$851.83 - $425.92 deposit",
+                "value": "$425.91"
+              }
+            ]
+          },
+          "canonical": "{\"depositPercent\":50,\"engineVersion\":\"1.0.1\",\"extras\":[],\"finalRounding\":\"none\",\"labour\":[{\"id\":\"l1\",\"minutes\":300,\"stage\":\"Joinery\"},{\"id\":\"l2\",\"minutes\":120,\"stage\":\"Finish\"}],\"marginPercent\":30,\"materials\":[{\"id\":\"m1\",\"name\":\"Oak\",\"quantity\":10,\"unit\":\"board_foot\",\"unitCostCents\":900,\"wastePercent\":10}],\"shopRateCents\":7104}",
+          "fingerprint": "88910bfb888da1ffb86236b6d8f5e4e248eaf4afdb09f3441797195c746ec7c2",
+          "engineVersion": "1.0.1",
+          "customer": { "jobName": "Test cabinet", "description": "", "included": ["Oak"] }
+        }
+      ],
+      "approvedAt": null,
+      "approvedVersion": null,
+      "jobId": null,
+      "createdAt": "2026-11-02T12:00:00.025Z",
+      "updatedAt": "2026-11-02T12:00:00.029Z"
+    },
+    "qmxardjtm6gu43": {
+      "id": "qmxardjtm6gu43",
+      "jobName": "Test stool",
+      "kind": "Small piece",
+      "description": "",
+      "draft": null,
+      "versions": [
+        {
+          "n": 1,
+          "lockedAt": "2026-11-02T12:00:00.033Z",
+          "input": {
+            "shopRateCents": 7104,
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Oak",
+                "quantity": 10,
+                "unit": "board_foot",
+                "unitCostCents": 400,
+                "wastePercent": 10
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Joinery", "minutes": 60 },
+              { "id": "l2", "stage": "Finish", "minutes": 120 }
+            ],
+            "extras": [],
+            "marginPercent": 30,
+            "finalRounding": "none",
+            "depositPercent": 50
+          },
+          "result": {
+            "engineVersion": "1.0.1",
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Oak",
+                "quantity": 10,
+                "unit": "board_foot",
+                "unitCostCents": 400,
+                "wastePercent": 10,
+                "totalCents": 4400
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Joinery", "minutes": 60, "totalCents": 7104 },
+              { "id": "l2", "stage": "Finish", "minutes": 120, "totalCents": 14208 }
+            ],
+            "extras": [],
+            "labourByStage": [
+              { "stage": "Joinery", "minutes": 60, "totalCents": 7104 },
+              { "stage": "Finish", "minutes": 120, "totalCents": 14208 }
+            ],
+            "labourMinutes": 180,
+            "materialsSubtotalCents": 4400,
+            "labourSubtotalCents": 21312,
+            "extrasSubtotalCents": 0,
+            "costCents": 25712,
+            "marginPercent": 30,
+            "priceBeforeRoundingCents": 36731,
+            "finalRounding": "none",
+            "roundingCents": 0,
+            "priceCents": 36731,
+            "profitCents": 11019,
+            "trueMarginPercent": 30,
+            "trueMarkupPercent": 42.86,
+            "depositPercent": 50,
+            "depositCents": 18366,
+            "balanceCents": 18365,
+            "working": [
+              {
+                "label": "Oak (material)",
+                "formula": "10 board feet x $4.00 a unit x (1 + 10% waste)",
+                "value": "$44.00"
+              },
+              {
+                "label": "Joinery (labour)",
+                "formula": "60 minutes / 60 x $71.04 an hour",
+                "value": "$71.04"
+              },
+              {
+                "label": "Finish (labour)",
+                "formula": "120 minutes / 60 x $71.04 an hour",
+                "value": "$142.08"
+              },
+              { "label": "Materials", "formula": "$44.00", "value": "$44.00" },
+              { "label": "Labour", "formula": "$71.04 + $142.08", "value": "$213.12" },
+              { "label": "Extras", "formula": "nothing entered", "value": "$0.00" },
+              {
+                "label": "Job cost",
+                "formula": "$44.00 materials + $213.12 labour + $0.00 extras",
+                "value": "$257.12"
+              },
+              {
+                "label": "Price at 30% margin",
+                "formula": "$257.12 / (1 - 0.3)",
+                "value": "$367.31"
+              },
+              { "label": "Profit", "formula": "$367.31 price - $257.12 cost", "value": "$110.19" },
+              {
+                "label": "Margin (profit as a share of the price)",
+                "formula": "$110.19 / $367.31",
+                "value": "30%"
+              },
+              {
+                "label": "Markup (profit as a share of the cost)",
+                "formula": "$110.19 / $257.12",
+                "value": "42.86%"
+              },
+              { "label": "Deposit", "formula": "50% of $367.31", "value": "$183.66" },
+              {
+                "label": "Balance due later",
+                "formula": "$367.31 - $183.66 deposit",
+                "value": "$183.65"
+              }
+            ]
+          },
+          "canonical": "{\"depositPercent\":50,\"engineVersion\":\"1.0.1\",\"extras\":[],\"finalRounding\":\"none\",\"labour\":[{\"id\":\"l1\",\"minutes\":60,\"stage\":\"Joinery\"},{\"id\":\"l2\",\"minutes\":120,\"stage\":\"Finish\"}],\"marginPercent\":30,\"materials\":[{\"id\":\"m1\",\"name\":\"Oak\",\"quantity\":10,\"unit\":\"board_foot\",\"unitCostCents\":400,\"wastePercent\":10}],\"shopRateCents\":7104}",
+          "fingerprint": "f8f4d41817be50fa5c1f8af89600a5693316d9955c6aad1e1a9c3f5730790bd1",
+          "engineVersion": "1.0.1",
+          "customer": { "jobName": "Test stool", "description": "", "included": ["Oak"] }
+        }
+      ],
+      "approvedAt": "2026-11-02T12:00:00.035Z",
+      "approvedVersion": 1,
+      "jobId": null,
+      "createdAt": "2026-11-02T12:00:00.030Z",
+      "updatedAt": "2026-11-02T12:00:00.036Z"
+    }
+  },
+  "jobs": {
+    "jmxardjst2w3sg": {
+      "id": "jmxardjst2w3sg",
+      "quoteId": "qmxardjoe150ou",
+      "versionN": 1,
+      "name": "Test table",
+      "kind": "Dining table",
+      "startedAt": "2026-11-02T12:00:00.010Z",
+      "status": "closed",
+      "quotedStages": [
+        { "stage": "Joinery", "minutes": 360 },
+        { "stage": "Finish", "minutes": 120 }
+      ],
+      "quotedMaterialsCents": 8800,
+      "quotedExtrasCents": 0,
+      "quotedPriceCents": 93760,
+      "depositDueCents": 46880,
+      "entries": [
+        {
+          "id": "t1",
+          "stage": "Joinery",
+          "seconds": 32400,
+          "date": "2026-11-10",
+          "note": "",
+          "source": "hand",
+          "at": "2026-11-10T12:00:00.000Z"
+        },
+        {
+          "id": "t2",
+          "stage": "Finish",
+          "seconds": 10800,
+          "date": "2026-11-12",
+          "note": "",
+          "source": "hand",
+          "at": "2026-11-12T12:00:00.000Z"
+        }
+      ],
+      "expenses": [
+        {
+          "id": "x1",
+          "what": "Oak",
+          "cents": 60000,
+          "type": "materials",
+          "date": "2026-11-09",
+          "at": "2026-11-09T12:00:00.000Z"
+        }
+      ],
+      "deposits": [],
+      "closeout": {
+        "priceCents": 150000,
+        "feePercent": 3,
+        "closedAt": "2026-11-02T12:00:00.013Z",
+        "rate": { "overheadPerHourCents": 1375, "payPerHourCents": 5729 }
+      },
+      "updatedAt": "2026-11-02T12:00:00.014Z"
+    },
+    "jmxardjsx4byux": {
+      "id": "jmxardjsx4byux",
+      "quoteId": "qmxardjst3m2nl",
+      "versionN": 1,
+      "name": "Test shelf",
+      "kind": "Bookshelf",
+      "startedAt": "2026-11-02T12:00:00.022Z",
+      "status": "open",
+      "quotedStages": [
+        { "stage": "Joinery", "minutes": 180 },
+        { "stage": "Finish", "minutes": 120 }
+      ],
+      "quotedMaterialsCents": 5500,
+      "quotedExtrasCents": 0,
+      "quotedPriceCents": 58600,
+      "depositDueCents": 29300,
+      "entries": [
+        {
+          "id": "t3",
+          "stage": "Joinery",
+          "seconds": 7200,
+          "date": "2026-11-30",
+          "note": "",
+          "source": "hand",
+          "at": "2026-11-30T12:00:00.000Z"
+        }
+      ],
+      "expenses": [],
+      "deposits": [],
+      "closeout": null,
+      "updatedAt": "2026-11-02T12:00:00.024Z"
+    }
+  },
+  "deleted": {}
+}

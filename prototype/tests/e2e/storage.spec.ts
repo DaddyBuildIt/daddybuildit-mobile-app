@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, type Page } from "@playwright/test";
 import { goTo, noNetwork, watchProblems } from "./support";
 
@@ -220,4 +222,61 @@ test("the page keeps working when browser storage throws", async ({ page }) => {
   await page.locator("#rate-pay").fill("55000");
   await expect(page.locator("#rate-value")).toHaveText("$71.04");
   expect(problems).toEqual([]);
+});
+
+/**
+ * Data saved by the version before "Your numbers" (a file written by it, never
+ * rewritten here) is put in the phone's storage before the page opens. The new
+ * view shows it, and the storage is byte for byte what it was.
+ */
+test("data saved by the earlier version shows in Your numbers and is left untouched", async ({
+  page,
+}) => {
+  const raw = readFileSync(join(process.cwd(), "tests/unit/fixtures/state-v1-real.json"), "utf8");
+  await noNetwork(page);
+  const problems = watchProblems(page);
+  await page.addInitScript((text) => {
+    if (!window.localStorage.getItem("bb.state.v1"))
+      window.localStorage.setItem("bb.state.v1", text);
+  }, raw);
+  await page.goto("/");
+  await expect(page.locator("#today-numbers")).toBeVisible();
+  await page.locator("#today-numbers").click();
+  await expect(page.locator("#page-title")).toHaveText("Your numbers");
+  await expect(page.locator("#num-hour")).toContainText("Dining table");
+  await expect(page.locator("#num-stages")).toContainText("Joinery");
+  await expect(page.locator("#num-quotes")).toContainText("Waiting");
+  await expect(page.locator("#num-quotes .bb-num-figures")).not.toContainText(/win rate|lost/i);
+  await expect(page.locator("#num-booked")).toContainText("6 hours");
+  await expect(page.locator("#num-rate")).toContainText("Not enough yet");
+  const stored = await page.evaluate(() => window.localStorage.getItem("bb.state.v1"));
+  expect(stored).toBe(raw);
+  expect(problems).toEqual([]);
+});
+
+test("Your numbers is reached from Today and More, shows empty sections, and links on", async ({
+  page,
+}) => {
+  await noNetwork(page);
+  await page.goto("/");
+  await page.locator("#welcome-sample").click();
+  await goTo(page, "more");
+  await page.locator("#more-numbers").click();
+  await expect(page.locator("#page-title")).toHaveText("Your numbers");
+  await expect(page.locator("#tab-more")).toHaveAttribute("aria-current", "page");
+  await expect(page.locator("#num-stages")).toContainText("Joinery ran over the most");
+  await page.locator("#num-stages a", { hasText: "See what your jobs taught you" }).click();
+  await expect(page.locator("#page-title")).toBeVisible();
+  expect(await page.evaluate(() => window.location.hash)).toBe("#suggestions");
+  // A shop with a rate and nothing else: every section says what to do first.
+  await page.evaluate(() => {
+    window.localStorage.clear();
+  });
+  await page.goto("/");
+  await page.locator("#welcome-setup").click();
+  await goTo(page, "numbers");
+  for (const id of ["num-hour", "num-stages", "num-quotes", "num-booked"]) {
+    await expect(page.locator(`#${id} a.bb-btn`)).toBeVisible();
+  }
+  await expect(page.locator("#num-rate")).toContainText("Set your shop rate first");
 });

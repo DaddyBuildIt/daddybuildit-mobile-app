@@ -12,6 +12,7 @@ export const SCREENS = [
   "finish-jsamplecoffee",
   "job-jsampletable1", // a finished job
   "suggestions",
+  "numbers",
   "more",
   "shoprate",
   "kinds",
