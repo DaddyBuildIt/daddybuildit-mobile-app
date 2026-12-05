@@ -1452,14 +1452,16 @@ migration could not run without a superuser, which `migrate()` now handles
 (see "Connecting in production").
 
 Last run: 2026-12-05, PostgreSQL 16.15 on this machine, with migration 0008.
-As a superuser: this package 136 passed and 1 not applicable (a check that
-only makes sense on PGlite); the web app's routes 449 passed and 1 not
-applicable (the browser-test hook, which only PGlite can serve; on the real
-server its place is taken by a test that the database refuses it). As the
-hosted-style admin: the web app's routes gave the same counts; this package
-gave the same except the restore check, which for that admin proves instead
-that `pg_dump` refuses outright (it is neither a superuser nor allowed to
-bypass row security; see "A backup that restores").
+As a superuser: this package 136 passed and 2 not applicable (a check that
+only makes sense on PGlite, and the check that a login without the right to
+back up is refused, which a superuser is not); the web app's routes 462
+passed and 1 not applicable (the browser-test hook, which only PGlite can
+serve; on the real server its place is taken by a test that the database
+refuses it). As the hosted-style admin: the web app's routes gave the same
+counts; this package 128 passed and 10 not applicable, because for that admin
+the restore check proves instead that `pg_dump` refuses outright (it is
+neither a superuser nor allowed to bypass row security; see "A backup that
+restores").
 
 | File                          | Proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
