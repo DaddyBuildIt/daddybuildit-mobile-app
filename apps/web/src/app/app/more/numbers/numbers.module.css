@@ -6,6 +6,9 @@
   margin: 0;
   padding: 0;
 }
+.periodItem {
+  list-style: none;
+}
 .period {
   display: flex;
   align-items: center;
@@ -127,6 +130,9 @@
   color: var(--muted);
 }
 .track {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
   height: 12px;
   border: 2px solid var(--line-soft);
   border-radius: var(--radius-pill);
@@ -134,16 +140,13 @@
   overflow: hidden;
 }
 .fill {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  border-radius: var(--radius-pill);
+  fill: var(--accent);
 }
 .fillLoss {
-  background: var(--warn);
+  fill: var(--warn);
 }
 .fillQuoted {
-  background: var(--line);
+  fill: var(--line);
 }
 .chips {
   display: flex;

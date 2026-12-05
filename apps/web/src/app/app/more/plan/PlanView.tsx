@@ -54,7 +54,10 @@ export function PlanView({ plan, refused }: { plan: PlanSummary; refused?: Gated
                 aria-valuenow={shown}
                 aria-valuetext={standingText(plan)}
               >
-                <div className="bb-plan-bar__fill" style={{ width: `${percent}%` }} />
+                {/* Width as an attribute, not a style: the page's content policy refuses style attributes. */}
+                <svg aria-hidden="true" focusable="false">
+                  <rect className="bb-plan-bar__fill" width={`${percent}%`} height="100%" rx="6" />
+                </svg>
               </div>
               {!plan.enforced ? (
                 <p>

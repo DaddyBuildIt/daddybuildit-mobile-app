@@ -13,6 +13,7 @@ describe("settings", () => {
     expect(c.appUrl).toBe("http://127.0.0.1:3200");
     expect(c.secureCookies).toBe(false);
     expect(c.emailMode).toBe("outbox");
+    expect(c.rateLimitStore).toBe("memory");
     expect(c.testHooks).toBe(false);
   });
 
@@ -90,6 +91,7 @@ describe("settings", () => {
 
   it("refuses unknown values", () => {
     expect(() => loadConfig({ EMAIL_MODE: "smtp" })).toThrow(/EMAIL_MODE/);
+    expect(() => loadConfig({ RATE_LIMIT_STORE: "redis" })).toThrow(/RATE_LIMIT_STORE/);
     expect(() => loadConfig({ DATABASE_URL: "mysql://x" })).toThrow(/DATABASE_URL/);
     expect(() => loadConfig({ APP_URL: "ftp://x.example.com" })).toThrow(/APP_URL/);
   });

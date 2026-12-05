@@ -1,6 +1,48 @@
 // @vitest-environment node
-import { describe, expect, it } from "vitest";
-import { MemoryRateLimiter } from "@/server/rate-limit";
+import { afterEach, describe, expect, it } from "vitest";
+import { setConfigForTests } from "@/server/config";
+import {
+  getRateLimiter,
+  MemoryRateLimiter,
+  setRateLimiterForTests,
+  STORES,
+} from "@/server/rate-limit";
+import { rateLimiterContract } from "../rate-limiter-contract";
+import { testConfig } from "./harness";
+
+rateLimiterContract("memory", (now) => new MemoryRateLimiter({ now }));
+
+describe("choosing the store by setting", () => {
+  afterEach(() => {
+    setConfigForTests(undefined);
+    setRateLimiterForTests(undefined);
+  });
+
+  it("uses the in-memory store when RATE_LIMIT_STORE is not set", () => {
+    setConfigForTests(testConfig());
+    setRateLimiterForTests(undefined);
+    expect(getRateLimiter()).toBeInstanceOf(MemoryRateLimiter);
+  });
+
+  it("uses the store the setting names, once per process", () => {
+    setConfigForTests(testConfig({ RATE_LIMIT_STORE: "memory" }));
+    setRateLimiterForTests(undefined);
+    const made: MemoryRateLimiter[] = [];
+    const original = STORES.memory;
+    STORES.memory = () => {
+      const l = new MemoryRateLimiter();
+      made.push(l);
+      return l;
+    };
+    try {
+      expect(getRateLimiter()).toBe(getRateLimiter());
+      expect(made).toHaveLength(1);
+      expect(getRateLimiter()).toBe(made[0]);
+    } finally {
+      STORES.memory = original;
+    }
+  });
+});
 
 describe("the in-memory rate limiter", () => {
   const rule = { limit: 3, windowMs: 60_000 };

@@ -100,6 +100,42 @@ test.describe("the timer page with no signal", () => {
     await expect(page.getByRole("list", { name: "Time by stage" })).toContainText("20 min");
   });
 
+  test("the kept page runs under its own content policy, with nothing refused", async ({
+    page,
+    context,
+  }) => {
+    await phoneReady(page, "policy");
+    const fresh = await offlinePage(context);
+    const refused: string[] = [];
+    await fresh.exposeFunction("reportRefused", (line: string) => refused.push(line));
+    await fresh.addInitScript(() => {
+      document.addEventListener("securitypolicyviolation", (e) =>
+        (window as unknown as { reportRefused: (s: string) => void }).reportRefused(
+          `${e.violatedDirective} ${e.blockedURI}`,
+        ),
+      );
+    });
+    const response = await fresh.goto("/timer");
+    // The worker answered with the page it keeps, and kept the page's own policy with it.
+    expect(response?.headers()["x-bb-offline"]).toBe("1");
+    const policy = response?.headers()["content-security-policy"] ?? "";
+    expect(policy).not.toContain("unsafe-inline");
+    const nonce = /'nonce-([^']+)'/.exec(policy)?.[1];
+    expect(nonce).toBeTruthy();
+    const marked = await fresh.evaluate(() =>
+      Array.from(document.querySelectorAll("script")).map((s) => s.nonce),
+    );
+    expect(marked.length).toBeGreaterThan(0);
+    expect(new Set(marked)).toEqual(new Set([nonce]));
+    // And its scripts run: the timer starts and stops with no signal.
+    await expect(heading(fresh)).toHaveText("Timer");
+    await fresh.getByRole("button", { name: "Start the timer" }).click();
+    await expect(fresh.getByRole("timer", { name: "Time so far" })).toBeVisible();
+    await fresh.getByRole("button", { name: "Stop", exact: true }).click();
+    await expect(fresh.getByText("1 entry waiting to send")).toBeVisible();
+    expect(refused).toEqual([]);
+  });
+
   test("opening /app with no signal lands on the timer page; with signal it opens the app", async ({
     page,
     context,
@@ -200,7 +236,14 @@ test.describe("the timer page with no signal", () => {
     expect(signedOut.status()).toBe(200);
     await phoneReady(page, "same");
     const signedIn = await page.request.get("/timer");
-    expect(await signedIn.text()).toBe(await signedOut.text());
+    // Each answer carries its own script nonce; apart from that the HTML is the same.
+    const nonceOf = (html: string) => /nonce="([^"]+)"/.exec(html)?.[1];
+    const one = await signedIn.text();
+    const two = await signedOut.text();
+    expect(nonceOf(one)).toBeTruthy();
+    expect(nonceOf(one)).not.toBe(nonceOf(two));
+    const plain = (html: string) => html.replaceAll(nonceOf(html)!, "NONCE");
+    expect(plain(one)).toBe(plain(two));
     expect(signedIn.headers()["set-cookie"]).toBeUndefined();
     expect(signedIn.headers()["cache-control"]).toBe("no-cache");
   });

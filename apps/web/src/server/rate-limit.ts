@@ -1,11 +1,14 @@
 import "server-only";
-import { getConfig } from "./config";
+import { getConfig, type Config } from "./config";
 
 /**
- * Rate limits. One small interface, so the in-memory counter used now can be
- * swapped for a shared store (Postgres or Redis) when the app runs on more
- * than one server: the in-memory one counts per process only (see
- * docs/DECISIONS.md).
+ * Rate limits. Routes and the proxy count calls through one small interface,
+ * RateLimiter, and never know where the counts are kept. The store is picked
+ * by the RATE_LIMIT_STORE setting (STORES below). Today the only store is
+ * "memory": counts in this server process. That is right for one server and
+ * wrong for more than one, where each server would count on its own and let
+ * through up to N times the limit. apps/web/README.md, "Rate limits on more
+ * than one server", says what to add then.
  */
 
 export interface Rule {
@@ -21,8 +24,15 @@ export interface Verdict {
   retryAfterSeconds: number;
 }
 
+/**
+ * What every store must do. hit() counts one call against `key` and says
+ * whether it is within `rule`: a fixed window of `rule.windowMs` that starts
+ * with the first call, `rule.limit` calls allowed in it, and the call after
+ * that refused with the whole seconds until the window ends. Counting and
+ * checking must be one step (no two servers may both see "one left"). A key
+ * holds a client address or an id: never log it.
+ */
 export interface RateLimiter {
-  /** Counts one call against `key` and says whether it is within `rule`. */
   hit(key: string, rule: Rule): Promise<Verdict>;
 }
 
@@ -77,13 +87,22 @@ export class MemoryRateLimiter implements RateLimiter {
   }
 }
 
+/**
+ * Every store a setting can name. A shared store (Postgres or Redis) is added
+ * here, with the same name added to RATE_LIMIT_STORE in config.ts, and must
+ * pass the same contract tests (tests/unit/rate-limiter-contract.ts).
+ */
+export const STORES: Record<Config["rateLimitStore"], () => RateLimiter> = {
+  memory: () => new MemoryRateLimiter(),
+};
+
 const KEY = Symbol.for("benchbook.rateLimiter");
 type Holder = { [KEY]?: RateLimiter };
 
-/** The limiter of this server process. */
+/** The limiter of this server process, from the store the settings name. */
 export function getRateLimiter(): RateLimiter {
   const g = globalThis as Holder;
-  return (g[KEY] ??= new MemoryRateLimiter());
+  return (g[KEY] ??= STORES[getConfig().rateLimitStore]());
 }
 
 /** Tests only: use this limiter (or a fresh one with undefined). */

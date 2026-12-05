@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import localFont from "next/font/local";
+import { connection } from "next/server";
 import type { ReactNode } from "react";
 import "./globals.css";
 
@@ -54,7 +55,14 @@ export const viewport: Viewport = {
   ],
 };
 
-export default function RootLayout({ children }: { children: ReactNode }) {
+/**
+ * Every page is rendered for its own request, never built ahead: Next marks
+ * its scripts with the nonce from that request's content policy (see
+ * src/proxy.ts), and a page built ahead would have no nonce, so its scripts
+ * would not run.
+ */
+export default async function RootLayout({ children }: { children: ReactNode }) {
+  await connection();
   return (
     <html lang="en" className={`${display.variable} ${body.variable}`}>
       <body>

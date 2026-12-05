@@ -10,7 +10,7 @@ export function PeriodSwitch({ period }: { period: Period }) {
     <nav aria-label="Time period">
       <ul className={s.periods}>
         {PERIODS.map((p) => (
-          <li key={p} style={{ listStyle: "none" }}>
+          <li key={p} className={s.periodItem}>
             <Link
               className={s.period}
               href={p === "90d" ? "/app/more/numbers" : `/app/more/numbers?period=${p}`}
@@ -46,7 +46,11 @@ export function Figures({ label, children }: { label: string; children: ReactNod
   );
 }
 
-/** A bar drawn only for the eye: the figure is always written next to it. */
+/**
+ * A bar drawn only for the eye: the figure is always written next to it.
+ * Drawn as a small picture whose width is an attribute, not a style: the
+ * page's content policy refuses style attributes (docs/DECISIONS.md).
+ */
 export function Bar({
   percent,
   kind = "good",
@@ -55,11 +59,13 @@ export function Bar({
   kind?: "good" | "loss" | "quoted";
 }) {
   return (
-    <span className={s.track} aria-hidden="true">
-      <span
+    <svg className={s.track} aria-hidden="true" focusable="false">
+      <rect
         className={cx(s.fill, kind === "loss" && s.fillLoss, kind === "quoted" && s.fillQuoted)}
-        style={{ width: `${percent}%` }}
+        width={`${percent}%`}
+        height="100%"
+        rx="6"
       />
-    </span>
+    </svg>
   );
 }

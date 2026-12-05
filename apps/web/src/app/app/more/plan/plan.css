@@ -6,13 +6,16 @@
   border: 1px solid var(--line);
   overflow: hidden;
 }
-.bb-plan-bar__fill {
+.bb-plan-bar svg {
+  display: block;
+  width: 100%;
   height: 100%;
-  background: var(--good);
-  border-radius: 999px;
+}
+.bb-plan-bar__fill {
+  fill: var(--good);
 }
 .bb-plan-bar--full .bb-plan-bar__fill {
-  background: var(--warn);
+  fill: var(--warn);
 }
 .bb-plan-list {
   margin: 0;

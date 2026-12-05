@@ -8,7 +8,7 @@ import { GET as me } from "@/app/api/v1/me/route";
 import { POST as shops } from "@/app/api/v1/shops/route";
 import { setConfigForTests } from "@/server/config";
 import { keyedHash } from "@/server/crypto";
-import { sessionCookie } from "@/server/auth";
+import { sessionCookie, WRONG_CODE_MESSAGE } from "@/server/auth";
 import {
   call,
   latestCode,
@@ -149,36 +149,66 @@ describe("checking a code", () => {
     expect(await who.json()).toEqual({ user: { email, name: null }, shop: null });
   });
 
-  it("counts down wrong tries, then locks the code so even the right one fails", async () => {
+  /** Everything a caller can see of an answer, apart from the time it took. */
+  const shape = async (r: Response) => ({
+    status: r.status,
+    body: await r.text(),
+    type: r.headers.get("content-type"),
+    cache: r.headers.get("cache-control"),
+    cookie: r.headers.get("set-cookie"),
+  });
+
+  it("answers a wrong code the same whether or not a code was asked for", async () => {
+    const asked = fresh();
+    await ask(asked);
+    const code = await latestCode(db, asked);
+    const never = fresh();
+    const known = fresh();
+    await signIn(db, known); // has signed in before, no live code now
+
+    const answers = await Promise.all([
+      shape(await verify(asked, wrongCode(code), "203.0.113.80")),
+      shape(await verify(never, wrongCode(code), "203.0.113.81")),
+      shape(await verify(known, wrongCode(code), "203.0.113.82")),
+    ]);
+    expect(answers[1]).toEqual(answers[0]);
+    expect(answers[2]).toEqual(answers[0]);
+    expect(answers[0]!.status).toBe(400);
+    expect(answers[0]!.cookie).toBeNull();
+    expect(JSON.parse(answers[0]!.body)).toEqual({
+      error: {
+        code: "wrong_code",
+        message: WRONG_CODE_MESSAGE,
+        fields: { code: WRONG_CODE_MESSAGE },
+      },
+    });
+    // The answer never counts tries down.
+    expect(WRONG_CODE_MESSAGE).not.toMatch(/\d more|try \d/);
+    // The code that was asked for still works after one wrong try.
+    expect((await verify(asked, code)).status).toBe(200);
+  });
+
+  it("still locks a code after 5 wrong tries, so even the right one fails, with the same answer", async () => {
     const email = fresh();
     await ask(email);
     const code = await latestCode(db, email);
-    const left: string[] = [];
-    for (let i = 0; i < 4; i++) {
-      const res = await verify(email, wrongCode(code));
-      expect(res.status).toBe(400);
-      const body = await res.json();
-      expect(body.error.code).toBe("wrong_code");
-      left.push(body.error.message);
+    const reference = await shape(await verify(fresh(), wrongCode(code)));
+    for (let i = 0; i < 5; i++) {
+      expect(await shape(await verify(email, wrongCode(code)))).toEqual(reference);
     }
-    expect(left).toEqual([
-      "That code is not right. You can try 4 more times.",
-      "That code is not right. You can try 3 more times.",
-      "That code is not right. You can try 2 more times.",
-      "That code is not right. You can try 1 more time.",
-    ]);
-    const fifth = await (await verify(email, wrongCode(code))).json();
-    expect(fifth.error.code).toBe("code_locked");
-    const right = await verify(email, code);
-    expect(right.status).toBe(400);
-    expect((await right.json()).error).toMatchObject({
-      code: "code_locked",
-      message: "That code was tried too many times, so it no longer works. Ask for a new one.",
-    });
-    expect(right.headers.get("set-cookie")).toBeNull();
+    const tries = await db.query<{ attempts: number }>(
+      "select attempts from app.login_codes where email = $1 and consumed_at is null",
+      [email],
+    );
+    expect(tries.rows[0]!.attempts).toBe(5);
+    // Locked: the right code now fails, and looks exactly like any wrong code.
+    expect(await shape(await verify(email, code))).toEqual(reference);
+    // A new code works.
+    await ask(email);
+    expect((await verify(email, await latestCode(db, email))).status).toBe(200);
   });
 
-  it("refuses a code that has run out", async () => {
+  it("answers a code that has run out the same as a wrong one", async () => {
     const email = fresh();
     await ask(email);
     const code = await latestCode(db, email);
@@ -186,13 +216,8 @@ describe("checking a code", () => {
       "update app.login_codes set expires_at = now() - interval '1 second' where email = $1",
       [email],
     );
-    const res = await verify(email, code);
-    expect(res.status).toBe(400);
-    expect((await res.json()).error).toEqual({
-      code: "code_expired",
-      message: "That code has run out. Ask for a new one.",
-      fields: { code: "That code has run out. Ask for a new one." },
-    });
+    const reference = await shape(await verify(fresh(), wrongCode(code)));
+    expect(await shape(await verify(email, code))).toEqual(reference);
   });
 
   it("never accepts a used code again", async () => {
