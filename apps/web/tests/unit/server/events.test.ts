@@ -54,6 +54,9 @@ describe("recordEvent", () => {
       "job_closed",
       "suggestion_decided",
       "multiplier_removed",
+      "change_order_started",
+      "change_order_dropped",
+      "change_order_approved",
     ]);
   });
 

@@ -107,7 +107,7 @@ export class BytesReply {
 const SERVER_ERROR = "Something went wrong on our side. Try again in a moment.";
 
 /**
- * Database errors in plain words. BB001 to BB004 are the database's own
+ * Database errors in plain words. BB001 to BB007 are the database's own
  * rules (packages/db/README.md, "Rules the database enforces").
  */
 export function dbErrorToApi(error: unknown): ApiError | null {
@@ -133,6 +133,24 @@ export function dbErrorToApi(error: unknown): ApiError | null {
         409,
         "time_entry_locked",
         "Time entries cannot be changed or deleted. Add a correcting entry instead.",
+      );
+    case "BB005":
+      return new ApiError(
+        409,
+        "change_dropped",
+        "This change to the job was dropped, so it cannot have a link or be approved.",
+      );
+    case "BB006":
+      return new ApiError(
+        409,
+        "change_settled",
+        "This change to the job was already approved or dropped. Load the job again.",
+      );
+    case "BB007":
+      return new ApiError(
+        409,
+        "change_waiting",
+        "A change to this job is waiting. Send it and wait for your customer, or drop it, first.",
       );
     case "23505":
       return new ApiError(409, "already_exists", "That already exists.");

@@ -8,6 +8,7 @@ import {
   type PriceNumbers,
   type QuoteDetail,
   type QuoteKind,
+  type QuoteChange,
   type QuoteListItem,
   type QuoteStatus,
 } from "@/lib/quotes";
@@ -15,6 +16,7 @@ import { ApiError } from "@/server/api";
 import { recordEvent } from "@/server/events";
 import { notFound } from "@/server/ids";
 import { customerCopy } from "./customer-copy";
+import { notDropped } from "./live";
 import { quoteFingerprint } from "./fingerprint";
 import { buildInput, priceQuote } from "./pricing";
 import type { DraftBody } from "./schema";
@@ -75,9 +77,9 @@ export async function listQuotes(
        from app.quotes q
        left join app.customers c on c.org_id = q.org_id and c.id = q.customer_id
        join lateral (
-         select price_cents, deposit_cents, version_no from app.quote_versions
-          where org_id = q.org_id and quote_id = q.id
-          order by version_no desc limit 1
+         select lv.price_cents, lv.deposit_cents, lv.version_no from app.quote_versions lv
+          where lv.org_id = q.org_id and lv.quote_id = q.id and ${notDropped("lv")}
+          order by lv.version_no desc limit 1
        ) v on true
       where q.org_id = $1 and ($2::text is null or q.status = $2)
       order by q.created_at desc, q.id`,
@@ -117,6 +119,7 @@ interface VersionRow {
   customer_lines: CustomerLine[];
   sent_at: Date | null;
   created_at: Date;
+  dropped: boolean;
 }
 
 /** The quote with its newest version, earlier versions in brief and the shop rate now. Null when not this shop's. */
@@ -137,13 +140,15 @@ export async function getQuoteDetail(
   if (!quote) return null;
 
   const versions = await tx.query<VersionRow>(
-    `select id, version_no, engine_input, engine_result, engine_version, price_cents,
-            deposit_cents, customer_lines, sent_at, created_at
-       from app.quote_versions where quote_id = $1 and org_id = $2
-      order by version_no desc`,
+    `select v.id, v.version_no, v.engine_input, v.engine_result, v.engine_version, v.price_cents,
+            v.deposit_cents, v.customer_lines, v.sent_at, v.created_at,
+            not ${notDropped("v")} as dropped
+       from app.quote_versions v where v.quote_id = $1 and v.org_id = $2
+      order by v.version_no desc`,
     [quoteId, shopId],
   );
-  const newest = versions.rows[0];
+  // The newest version that counts: a dropped change to a job never does.
+  const newest = versions.rows.find((v) => !v.dropped);
   if (!newest) return null;
 
   let jobType: QuoteKind | null = null;
@@ -168,13 +173,21 @@ export async function getQuoteDetail(
     }
   }
 
-  const earlierVersions: EarlierVersion[] = versions.rows.slice(1).map((v) => ({
-    versionNo: v.version_no,
-    priceCents: v.price_cents,
-    depositCents: v.deposit_cents,
-    sentAt: v.sent_at ? v.sent_at.toISOString() : null,
-    createdAt: v.created_at.toISOString(),
-  }));
+  const earlierVersions: EarlierVersion[] = versions.rows
+    .filter((v) => v.id !== newest.id)
+    .map((v) => ({
+      versionNo: v.version_no,
+      priceCents: v.price_cents,
+      depositCents: v.deposit_cents,
+      sentAt: v.sent_at ? v.sent_at.toISOString() : null,
+      createdAt: v.created_at.toISOString(),
+      ...(v.dropped ? { dropped: true } : {}),
+    }));
+
+  const job = await tx.query<{ id: string }>(
+    "select id from app.jobs where quote_id = $1 and org_id = $2",
+    [quoteId, shopId],
+  );
 
   return {
     id: quote.id,
@@ -200,7 +213,28 @@ export async function getQuoteDetail(
     },
     earlierVersions,
     shopRateCents: await currentShopRateCents(tx, shopId),
+    jobId: job.rows[0]?.id ?? null,
+    change: await changeOfVersion(tx, shopId, newest.id),
   };
+}
+
+/** The change to a job that a quote version holds, or null for a version that is not one. */
+export async function changeOfVersion(
+  tx: Db,
+  shopId: string,
+  versionId: string,
+): Promise<QuoteChange | null> {
+  const r = await tx.query<{ job_id: string; reason: string; earlier_total_cents: number }>(
+    `select co.job_id, co.reason, pv.price_cents as earlier_total_cents
+       from app.change_orders co
+       join app.quote_versions pv on pv.org_id = co.org_id and pv.id = co.previous_version_id
+      where co.org_id = $1 and co.quote_version_id = $2`,
+    [shopId, versionId],
+  );
+  const row = r.rows[0];
+  return row
+    ? { jobId: row.job_id, reason: row.reason, earlierTotalCents: row.earlier_total_cents }
+    : null;
 }
 
 /** The cleaned copy of the newest version, or null when the quote is not this shop's. */
@@ -214,22 +248,26 @@ export async function getCustomerCopy(tx: Db, shopId: string, quoteId: string) {
   const quote = q.rows[0];
   if (!quote) return null;
   const v = await tx.query<{
+    id: string;
     price_cents: number;
     deposit_cents: number;
     customer_lines: CustomerLine[];
   }>(
-    `select price_cents, deposit_cents, customer_lines from app.quote_versions
-      where quote_id = $1 and org_id = $2 order by version_no desc limit 1`,
+    `select v.id, v.price_cents, v.deposit_cents, v.customer_lines from app.quote_versions v
+      where v.quote_id = $1 and v.org_id = $2 and ${notDropped("v")}
+      order by v.version_no desc limit 1`,
     [quoteId, shopId],
   );
   const version = v.rows[0];
   if (!version) return null;
+  const change = await changeOfVersion(tx, shopId, version.id);
   return customerCopy({
     shopName: quote.shop_name,
     title: quote.title,
     customerLines: version.customer_lines,
     priceCents: version.price_cents,
     depositCents: version.deposit_cents,
+    change: change ? { reason: change.reason, earlierTotalCents: change.earlierTotalCents } : null,
   });
 }
 
@@ -377,7 +415,7 @@ export async function createQuote(
   return (await getQuoteDetail(tx, shopId, quoteId))!;
 }
 
-/** Adds a new draft version (the next version number) with its lines and fingerprint. */
+/** Adds a new draft version (the next version number) with its lines and fingerprint. Returns its id. */
 export async function insertVersion(
   tx: Db,
   shopId: string,
@@ -385,7 +423,7 @@ export async function insertVersion(
   title: string,
   customerLines: CustomerLine[],
   p: Priced,
-): Promise<void> {
+): Promise<string> {
   const fingerprint = quoteFingerprint({
     input: p.input,
     title,
@@ -414,6 +452,7 @@ export async function insertVersion(
     ],
   );
   await writeLines(tx, shopId, v.rows[0]!.id, p);
+  return v.rows[0]!.id;
 }
 
 export const priceChangedNumbers = (rate: number, p: Priced): PriceNumbers => ({
@@ -444,8 +483,9 @@ export async function saveDraft(
   if (found.rowCount === 0) return { missing: true };
 
   const newest = await tx.query<{ id: string; sent_at: Date | null }>(
-    `select id, sent_at from app.quote_versions where quote_id = $1 and org_id = $2
-      order by version_no desc limit 1 for update`,
+    `select v.id, v.sent_at from app.quote_versions v
+      where v.quote_id = $1 and v.org_id = $2 and ${notDropped("v")}
+      order by v.version_no desc limit 1 for update of v`,
     [quoteId, shopId],
   );
   const version = newest.rows[0];

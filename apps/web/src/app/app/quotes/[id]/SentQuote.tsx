@@ -3,7 +3,17 @@
 import { formatCents } from "@benchbook/engine";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { Button, ButtonLink, ButtonRow, Card, Notice, Rows, StatusChip, type ChipTone } from "@/ui";
+import {
+  Button,
+  ButtonLink,
+  ButtonRow,
+  Card,
+  ChangeSummary,
+  Notice,
+  Rows,
+  StatusChip,
+  type ChipTone,
+} from "@/ui";
 import { apiDelete, apiPost } from "@/lib/api-client";
 import { formatDay, formatSavedAt } from "@/lib/format-time";
 import { STATUS_LABEL, type QuoteDetail, type QuoteStatus } from "@/lib/quotes";
@@ -89,8 +99,10 @@ export function SentQuote({
   const status = detail.status;
   const live = links.filter((l) => l.state === "live").length;
   const canLink = status === "sent" || status === "approved";
-  const canChange = status === "sent" || status === "declined";
+  // A quote with a job changes only through the job's change actions.
+  const canChange = (status === "sent" || status === "declined") && !info.hasJob;
   const canSettle = status === "sent";
+  const canDecline = canSettle && !info.hasJob;
   const canCancel = ["sent", "approved", "declined"].includes(status) && !info.hasJob;
 
   async function makeLink() {
@@ -208,6 +220,29 @@ export function SentQuote({
           </ButtonLink>
         </div>
       </Card>
+
+      {detail.change ? (
+        <ChangeSummary
+          title="A change to the job"
+          reason={detail.change.reason}
+          earlierTotalCents={detail.change.earlierTotalCents}
+          newTotalCents={result.priceCents}
+        />
+      ) : null}
+
+      {info.hasJob && info.jobId && status !== "approved" ? (
+        <Card title="The job">
+          <div className="stack">
+            <p className="bb-help">
+              A job was started from this quote. It keeps the version it has until your customer
+              approves this change. To stop the change, drop it on the job&apos;s page.
+            </p>
+            <ButtonLink variant="secondary" href={`/app/jobs/${info.jobId}`}>
+              Open the job
+            </ButtonLink>
+          </div>
+        </Card>
+      ) : null}
 
       {status === "approved" ? (
         <Card title="Approved">
@@ -339,9 +374,11 @@ export function SentQuote({
                   <Button variant="secondary" onClick={() => setAsking("approved")}>
                     They said yes in person
                   </Button>
-                  <Button variant="secondary" onClick={() => setAsking("declined")}>
-                    They said no
-                  </Button>
+                  {canDecline ? (
+                    <Button variant="secondary" onClick={() => setAsking("declined")}>
+                      They said no
+                    </Button>
+                  ) : null}
                 </>
               ) : null}
               {canCancel ? (

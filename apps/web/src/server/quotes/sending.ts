@@ -16,7 +16,14 @@ import { getConfig } from "@/server/config";
 import { recordEvent } from "@/server/events";
 import { customerCopy } from "./customer-copy";
 import { quoteFingerprint } from "./fingerprint";
-import { currentShopRateCents, insertVersion, noShopRate, priceInput } from "./store";
+import { notDropped } from "./live";
+import {
+  changeOfVersion,
+  currentShopRateCents,
+  insertVersion,
+  noShopRate,
+  priceInput,
+} from "./store";
 
 /**
  * Sending a quote, its private links, new versions and settling a quote by
@@ -35,6 +42,10 @@ export function linkUrl(token: string): string {
 
 /** The approval wording the customer is shown and agrees to. Stored with the copy and the approval. */
 export function approvalWording(copy: CustomerCopy): string {
+  if (copy.change) {
+    // A change to a job: the job's deposit stays as it was, so none is named.
+    return `By typing my name and tapping Approve, I accept this change to ${copy.title} from ${copy.shopName}. The new price is ${formatCents(copy.totalCents)}, in place of ${formatCents(copy.change.earlierTotalCents)}.`;
+  }
   const deposit =
     copy.depositCents > 0 ? `, with a deposit of ${formatCents(copy.depositCents)} to start` : "";
   return `By typing my name and tapping Approve, I accept this quote from ${copy.shopName} for ${copy.title}, at a price of ${formatCents(copy.totalCents)}${deposit}.`;
@@ -71,8 +82,16 @@ interface NewestVersion {
   sent_at: Date | null;
 }
 
-/** The quote row, locked for this transaction, or null when it is not this shop's. */
-async function lockQuote(tx: Db, shopId: string, quoteId: string): Promise<LockedQuote | null> {
+/**
+ * The quote row, locked for this transaction, or null when it is not this shop's.
+ * Every change to a quote, and to a job's change orders, takes this lock first
+ * (then the job's), as the customer's approval does, so they take turns.
+ */
+export async function lockQuote(
+  tx: Db,
+  shopId: string,
+  quoteId: string,
+): Promise<LockedQuote | null> {
   const r = await tx.query<LockedQuote>(
     "select id, title, status from app.quotes where id = $1 and org_id = $2 for update",
     [quoteId, shopId],
@@ -82,10 +101,10 @@ async function lockQuote(tx: Db, shopId: string, quoteId: string): Promise<Locke
 
 async function newestVersion(tx: Db, shopId: string, quoteId: string): Promise<NewestVersion> {
   const r = await tx.query<NewestVersion>(
-    `select id, version_no, engine_input, customer_lines, price_cents, deposit_cents, fingerprint,
-            sent_at
-       from app.quote_versions where quote_id = $1 and org_id = $2
-      order by version_no desc limit 1`,
+    `select v.id, v.version_no, v.engine_input, v.customer_lines, v.price_cents, v.deposit_cents,
+            v.fingerprint, v.sent_at
+       from app.quote_versions v where v.quote_id = $1 and v.org_id = $2 and ${notDropped("v")}
+      order by v.version_no desc limit 1`,
     [quoteId, shopId],
   );
   const v = r.rows[0];
@@ -111,7 +130,7 @@ async function insertLink(
 }
 
 /** Turns off every working link of the quote's versions. Returns how many were turned off. */
-async function revokeLinks(
+export async function revokeLinks(
   tx: Db,
   shopId: string,
   quoteId: string,
@@ -212,12 +231,14 @@ export async function sendQuote(
   }
 
   const shop = await shopSettings(tx, shopId);
+  const change = await changeOfVersion(tx, shopId, v.id);
   const copy = customerCopy({
     shopName: shop.name,
     title: quote.title,
     customerLines: v.customer_lines,
     priceCents: v.price_cents,
     depositCents: v.deposit_cents,
+    change: change ? { reason: change.reason, earlierTotalCents: change.earlierTotalCents } : null,
   });
 
   await tx.query("update app.quote_versions set sent_at = now() where id = $1 and org_id = $2", [
@@ -233,8 +254,8 @@ export async function sendQuote(
   await tx.query(
     `insert into app.public_quotes
        (org_id, quote_version_id, shop_name, quote_title, lines, total_cents, deposit_cents,
-        payment_link, consent_wording, fingerprint)
-     values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10)`,
+        payment_link, consent_wording, fingerprint, change_reason, earlier_total_cents)
+     values ($1, $2, $3, $4, $5::jsonb, $6, $7, $8, $9, $10, $11, $12)`,
     [
       shopId,
       v.id,
@@ -246,6 +267,8 @@ export async function sendQuote(
       shop.payment_link,
       approvalWording(copy),
       v.fingerprint,
+      copy.change?.reason ?? null,
+      copy.change?.earlierTotalCents ?? null,
     ],
   );
   const link = await insertLink(tx, shopId, v.id, shop.quote_valid_days);
@@ -255,6 +278,7 @@ export async function sendQuote(
     has_deposit: v.deposit_cents > 0,
     has_payment_link: shop.payment_link !== null,
     valid_days: shop.quote_valid_days,
+    is_change: change !== null,
   });
   return { ...link, versionNo: v.version_no };
 }
@@ -330,6 +354,25 @@ export async function listLinks(tx: Db, shopId: string, quoteId: string): Promis
 // ---------------------------------------------------------------------------
 
 /**
+ * A quote with a job changes only through the job's change actions ("Change
+ * this job" on the job's page), so the job is measured against the right
+ * version. `what` finishes "so it cannot be ...".
+ */
+async function refuseWithJob(tx: Db, shopId: string, quoteId: string, what: string) {
+  const job = await tx.query("select 1 from app.jobs where quote_id = $1 and org_id = $2", [
+    quoteId,
+    shopId,
+  ]);
+  if (job.rowCount > 0) {
+    throw new ApiError(
+      409,
+      "has_job",
+      `A job was started from this quote, so it cannot be ${what}. Open the job and use Change this job, or drop the change there.`,
+    );
+  }
+}
+
+/**
  * Starts a new draft version copied from the sent newest version, repriced
  * at the shop's current rate by the server's pricing. The sent version is
  * never touched. The quote goes back to draft and its working links are
@@ -343,6 +386,7 @@ export async function startNewVersion(
 ): Promise<{ versionNo: number; linksTurnedOff: number } | null> {
   const quote = await lockQuote(tx, shopId, quoteId);
   if (!quote) return null;
+  await refuseWithJob(tx, shopId, quoteId, "changed here");
   const v = await newestVersion(tx, shopId, quoteId);
   if (v.sent_at === null) {
     throw new ApiError(409, "already_draft", "This quote is already a draft you can change.");
@@ -391,10 +435,15 @@ export async function startNewVersion(
  * database) records who changed it and when. No approval row is faked.
  *
  * - approved: only a sent quote. Its links keep working, so the customer
- *   can still see the quote, pay the deposit and approve it themselves.
- * - declined: only a sent quote. Its links are turned off.
+ *   can still see the quote, pay the deposit and approve it themselves. When
+ *   the sent version is a change to a job, the job moves to it now.
+ * - declined: only a sent quote with no job. Its links are turned off.
  * - cancelled: a quote that was sent at least once and is not already
- *   closed, and has no job yet. Its links are turned off.
+ *   closed, and has no job. Its links are turned off.
+ *
+ * A quote with a job is never declined or cancelled here (409 `has_job`): a
+ * change the customer said no to is dropped from the job's page instead, and
+ * the job itself is cancelled there.
  */
 export async function closeByHand(
   tx: Db,
@@ -417,6 +466,9 @@ export async function closeByHand(
     );
   }
 
+  if (outcome === "declined") await refuseWithJob(tx, shopId, quoteId, "marked declined");
+  if (outcome === "cancelled") await refuseWithJob(tx, shopId, quoteId, "cancelled");
+
   if (outcome === "approved" || outcome === "declined") {
     if (quote.status !== "sent" || v.sent_at === null) {
       throw new ApiError(
@@ -431,17 +483,6 @@ export async function closeByHand(
     if (!["draft", "sent", "approved", "declined"].includes(quote.status)) {
       throw new ApiError(409, "quote_closed", "This quote is already closed.");
     }
-    const job = await tx.query("select 1 from app.jobs where quote_id = $1 and org_id = $2", [
-      quoteId,
-      shopId,
-    ]);
-    if (job.rowCount > 0) {
-      throw new ApiError(
-        409,
-        "has_job",
-        "A job was already started from this quote. Cancel the job instead.",
-      );
-    }
   }
 
   await tx.query("update app.quotes set status = $3 where id = $1 and org_id = $2", [
@@ -451,7 +492,43 @@ export async function closeByHand(
   ]);
   if (outcome !== "approved") await revokeLinks(tx, shopId, quoteId);
   await recordEvent(tx, shopId, "quote_closed_by_hand", { outcome, from: quote.status });
+  // A change to a job that the customer said yes to in person: the job moves to it now.
+  if (outcome === "approved") await moveJobToChange(tx, shopId, v.id, v.version_no, false);
   return { from: quote.status };
+}
+
+/**
+ * When `versionId` is the version of an open change to a job, marks the change
+ * approved and measures the job against that version from now on. Only an open
+ * change moves, so doing it twice moves the job once. The caller holds the
+ * quote's lock; the database's own approve function does the same for the
+ * customer's approval (migration 0007). Returns true when the job moved.
+ */
+export async function moveJobToChange(
+  tx: Db,
+  shopId: string,
+  versionId: string,
+  versionNo: number,
+  byCustomer: boolean,
+): Promise<boolean> {
+  const c = await tx.query<{ job_id: string }>(
+    `update app.change_orders set status = 'approved'
+      where org_id = $1 and quote_version_id = $2 and status = 'open'
+      returning job_id`,
+    [shopId, versionId],
+  );
+  const jobId = c.rows[0]?.job_id;
+  if (!jobId) return false;
+  await tx.query("update app.jobs set quote_version_id = $3 where id = $1 and org_id = $2", [
+    jobId,
+    shopId,
+    versionId,
+  ]);
+  await recordEvent(tx, shopId, "change_order_approved", {
+    version_no: versionNo,
+    by_customer: byCustomer,
+  });
+  return true;
 }
 
 // ---------------------------------------------------------------------------
@@ -541,8 +618,9 @@ export async function getSendState(
     `select q.status, v.sent_at, v.fingerprint, v.price_cents
        from app.quotes q
        join lateral (
-         select sent_at, fingerprint, price_cents from app.quote_versions
-          where org_id = q.org_id and quote_id = q.id order by version_no desc limit 1
+         select lv.sent_at, lv.fingerprint, lv.price_cents from app.quote_versions lv
+          where lv.org_id = q.org_id and lv.quote_id = q.id and ${notDropped("lv")}
+          order by lv.version_no desc limit 1
        ) v on true
       where q.id = $1 and q.org_id = $2`,
     [quoteId, shopId],

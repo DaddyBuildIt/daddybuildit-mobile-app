@@ -71,6 +71,8 @@ export interface CustomerCopy {
   lines: CustomerLine[];
   totalCents: number;
   depositCents: number;
+  /** For a change to a job: why it changed and the total before it. Absent for a first quote. */
+  change?: { reason: string; earlierTotalCents: number } | null;
 }
 
 export interface QuoteListItem {
@@ -110,6 +112,17 @@ export interface EarlierVersion {
   depositCents: number;
   sentAt: string | null;
   createdAt: string;
+  /** True for the version of a change to a job that was dropped: it never counts. */
+  dropped?: boolean;
+}
+
+/** What makes a quote version a change to a job. */
+export interface QuoteChange {
+  jobId: string;
+  /** Why the job changed, in the maker's words. */
+  reason: string;
+  /** The total of the version the job had when the change started. */
+  earlierTotalCents: number;
 }
 
 export interface QuoteDetail {
@@ -124,6 +137,10 @@ export interface QuoteDetail {
   earlierVersions: EarlierVersion[];
   /** The shop's current rate: what the draft would be priced at now. Null when none is set. */
   shopRateCents: number | null;
+  /** The job made from this quote, if one was. */
+  jobId?: string | null;
+  /** When the newest version is a change to the job: its reason and the earlier total. */
+  change?: QuoteChange | null;
 }
 
 /** What a 409 "the price changed" carries, so the screen can refresh. */

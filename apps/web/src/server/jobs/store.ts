@@ -14,6 +14,7 @@ import {
 } from "@/lib/jobs";
 import { ApiError } from "@/server/api";
 import { recordEvent } from "@/server/events";
+import { listChanges } from "./change-orders";
 import { currentRatePair, readCloseout, workNumbers, type StoredResult } from "./progress";
 
 /**
@@ -286,13 +287,14 @@ export async function getJobDetail(
     title: string;
     customer_name: string | null;
     price_cents: number;
+    version_no: number;
     engine_input: unknown;
     engine_result: StoredResult;
     kind_stages: unknown;
     payment_link: string | null;
   }>(
     `select j.id, j.quote_id, j.quote_version_id, j.status, j.deposit_cents, j.deposit_received_at,
-            j.deposit_note, j.created_at, q.title, c.name as customer_name, v.price_cents,
+            j.deposit_note, j.created_at, q.title, c.name as customer_name, v.price_cents, v.version_no,
             v.engine_input, v.engine_result, t.stages as kind_stages, o.payment_link
        from app.jobs j
        join app.quotes q on q.org_id = j.org_id and q.id = j.quote_id
@@ -387,6 +389,7 @@ export async function getJobDetail(
   return {
     id: job.id,
     quoteId: job.quote_id,
+    versionNo: job.version_no,
     title: job.title,
     customerName: job.customer_name,
     status: job.status,
@@ -416,6 +419,7 @@ export async function getJobDetail(
         })
       : null,
     closeout: job.status === "closed" ? await readCloseout(tx, shopId, jobId) : null,
+    changeOrders: await listChanges(tx, shopId, jobId),
   };
 }
 

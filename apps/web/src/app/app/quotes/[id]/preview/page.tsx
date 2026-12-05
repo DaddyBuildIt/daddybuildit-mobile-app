@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ButtonLink, Card, PageHeader, QuotePaper } from "@/ui";
+import { ButtonLink, Card, ChangeSummary, PageHeader, QuotePaper } from "@/ui";
 import { requireShop } from "@/server/context";
 import { getSendState } from "@/server/quotes/sending";
 import { getCustomerCopy } from "@/server/quotes/store";
@@ -13,7 +13,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /**
  * The customer's copy of the newest version: the shop, the title, the lines,
  * the price and the deposit. On a draft this is step one of sending: the
- * preview first, then "Send this quote" under it.
+ * preview first, then "Send this quote" under it. A change to a job also
+ * shows what changed, and no deposit (the job's deposit stays as it was).
  */
 export default async function PreviewPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -41,8 +42,15 @@ export default async function PreviewPage({ params }: { params: Promise<{ id: st
         title={copy.title}
         lines={copy.lines}
         totalCents={copy.totalCents}
-        depositCents={copy.depositCents}
+        depositCents={copy.change ? 0 : copy.depositCents}
       />
+      {copy.change ? (
+        <ChangeSummary
+          reason={copy.change.reason}
+          earlierTotalCents={copy.change.earlierTotalCents}
+          newTotalCents={copy.totalCents}
+        />
+      ) : null}
       {canSend ? (
         <SendPanel quoteId={id} fingerprint={state.fingerprint} timeZone={shop.timeZone} />
       ) : (

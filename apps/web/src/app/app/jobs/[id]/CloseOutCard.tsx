@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Button, Card, Notice } from "@/ui";
 import { apiPost } from "@/lib/api-client";
 import type { CloseoutView, KindLessons } from "@/lib/closeout";
+import { openChange } from "@/lib/change-orders";
 import type { JobDetail } from "@/lib/jobs";
 import { useIdempotencyKey } from "@/lib/use-idempotency-key";
 import { CloseoutNumbers } from "./CloseoutNumbers";
@@ -26,7 +27,8 @@ export function CloseOutCard({ env }: { env: JobEnv }) {
   if (job.status !== "done" || !job.progress) return null;
 
   const timerHere = timer.running?.jobId === job.id;
-  const blocked = waiting.length > 0 || timerHere;
+  const change = openChange(job.changeOrders);
+  const blocked = waiting.length > 0 || timerHere || change !== null;
 
   async function confirm() {
     setBusy(true);
@@ -70,6 +72,13 @@ export function CloseOutCard({ env }: { env: JobEnv }) {
             {timerHere ? (
               <Notice tone="warning">
                 The timer is still running on this job. Stop it and let the time send first.
+              </Notice>
+            ) : null}
+            {change ? (
+              <Notice tone="warning">
+                {change.state === "draft"
+                  ? "This job has a change you have not sent. Send it or drop it before you close out."
+                  : "A change to this job is waiting on your customer. Wait for their answer, or drop the change, before you close out."}
               </Notice>
             ) : null}
             <Notice tone="warning">

@@ -207,9 +207,11 @@ describe("sending a quote", () => {
     expect(pq.rows).toHaveLength(1);
     const copy = pq.rows[0]!;
     expect(Object.keys(copy).sort()).toEqual([
+      "change_reason",
       "consent_wording",
       "created_at",
       "deposit_cents",
+      "earlier_total_cents",
       "fingerprint",
       "id",
       "lines",
@@ -227,6 +229,9 @@ describe("sending a quote", () => {
       deposit_cents: 30760,
       payment_link: null,
       fingerprint: fp,
+      // A first quote, not a change to a job.
+      change_reason: null,
+      earlier_total_cents: null,
     });
     expect(copy.lines).toEqual([
       { description: "A walnut dining table", quantity: 1, unit: "table" },
@@ -284,6 +289,7 @@ describe("sending a quote", () => {
     );
     expect(ev.rows.at(-1)!.props).toEqual({
       version_no: 1,
+      is_change: false,
       line_count: 2,
       has_deposit: true,
       has_payment_link: false,

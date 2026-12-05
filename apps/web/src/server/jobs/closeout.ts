@@ -5,6 +5,8 @@ import type { CloseoutSnapshot, CloseoutView } from "@/lib/closeout";
 import { ApiError } from "@/server/api";
 import { recordEvent } from "@/server/events";
 import { offerSuggestions } from "@/server/suggestions";
+import { lockQuote } from "@/server/quotes/sending";
+import { openChangeOf, refuseWhileOpen } from "./change-orders";
 import { estimateOf, loadWorkNumbers, readCloseout } from "./progress";
 import { jobNotFound, lockJob } from "./store";
 
@@ -19,7 +21,14 @@ import { jobNotFound, lockJob } from "./store";
  *
  * Closing the same job again answers with the first close-out (no second row).
  *
- * In one transaction, under the job's lock: read the quote version, the time
+ * A job with a change waiting is not closed: 409 `change_open` (a draft change)
+ * or `change_waiting` (sent to the customer). The maker sends it and waits, or
+ * drops it, first. So the job always closes on the version it was really
+ * measured against, and that version's quoted and estimated minutes are what
+ * it teaches.
+ *
+ * In one transaction, under the quote's lock and then the job's (the order
+ * the customer's approval takes them, so the two take turns): read the quote version, the time
  * entries that are not replaced and the expenses; work them with the engine;
  * write one `closeouts` row (the frozen snapshot); set the job to `closed`;
  * record an event with numbers and short codes only; then offer suggestions
@@ -30,6 +39,13 @@ export async function closeOutJob(
   shopId: string,
   jobId: string,
 ): Promise<{ created: boolean; closeout: CloseoutView; kindId: string | null }> {
+  const quoteOf = await tx.query<{ quote_id: string }>(
+    "select quote_id from app.jobs where id = $1 and org_id = $2",
+    [jobId, shopId],
+  );
+  if (!quoteOf.rows[0] || !(await lockQuote(tx, shopId, quoteOf.rows[0].quote_id))) {
+    throw jobNotFound();
+  }
   const job = await lockJob(tx, shopId, jobId);
   if (!job) throw jobNotFound();
 
@@ -57,6 +73,7 @@ export async function closeOutJob(
       "Mark the work as done first. Then you can close out the job.",
     );
   }
+  refuseWhileOpen(await openChangeOf(tx, shopId, jobId), "close out the job");
 
   const numbers = await loadWorkNumbers(tx, shopId, jobId, job.quoteVersionId);
   // The maker's own estimate on the version the job closes on, frozen with the rest, so what

@@ -12,6 +12,7 @@ import { useTimer } from "@/lib/offline/use-timer";
 import { formatMinutes } from "@/lib/quotes";
 import { LessonsPanel } from "../../LessonsPanel";
 import { AddTimeCard } from "./AddTimeCard";
+import { ChangeCard } from "./ChangeCard";
 import { CloseOutCard } from "./CloseOutCard";
 import { ClosedCard } from "./ClosedCard";
 import { DepositCard } from "./DepositCard";
@@ -153,6 +154,7 @@ export function JobScreen({
       <EntriesCard env={env} />
       <ExpensesCard env={env} />
       <DepositCard env={env} />
+      <ChangeCard env={env} />
       <CloseOutCard env={env} />
       <StatusCard env={env} />
     </>

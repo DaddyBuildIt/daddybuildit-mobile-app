@@ -12,6 +12,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
+  ButtonLink,
   ButtonRow,
   Card,
   NumberInput,
@@ -300,9 +301,17 @@ export function QuoteBuilder({
           : `Not saved: ${save.reason}`;
   const canRetry = !(mustFix && edited) && save.kind === "failed" && save.retry;
 
+  const change = detail.change ?? null;
+
   return (
     <>
       {notice ? <Notice tone="info">{notice}</Notice> : null}
+      {change ? (
+        <Notice tone="info" title="A change to a job">
+          <span className="bb-break">Why: {change.reason}</span> The job keeps the version it has
+          until your customer approves this one. Change what you need, then preview and send it.
+        </Notice>
+      ) : null}
 
       <Card title="The job">
         <div className="stack">
@@ -599,28 +608,41 @@ export function QuoteBuilder({
         </div>
       </Card>
 
-      <Card title="Delete this quote">
-        {confirmDelete ? (
+      {change ? (
+        <Card title="Not going ahead?">
           <div className="stack">
-            <Notice tone="warning">
-              Delete this quote? It is gone for good. A quote you have sent cannot be deleted.
-            </Notice>
-            {deleteProblem ? <Notice tone="error">{deleteProblem}</Notice> : null}
-            <ButtonRow>
-              <Button variant="danger" loading={deleting} onClick={() => void removeQuote()}>
-                Yes, delete this quote
-              </Button>
-              <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
-                Keep this quote
-              </Button>
-            </ButtonRow>
+            <p className="bb-help">
+              Drop this change from the job&apos;s page. The job keeps the version it has.
+            </p>
+            <ButtonLink variant="secondary" href={`/app/jobs/${change.jobId}`}>
+              Open the job
+            </ButtonLink>
           </div>
-        ) : (
-          <Button variant="secondary" onClick={() => setConfirmDelete(true)}>
-            Delete this quote
-          </Button>
-        )}
-      </Card>
+        </Card>
+      ) : (
+        <Card title="Delete this quote">
+          {confirmDelete ? (
+            <div className="stack">
+              <Notice tone="warning">
+                Delete this quote? It is gone for good. A quote you have sent cannot be deleted.
+              </Notice>
+              {deleteProblem ? <Notice tone="error">{deleteProblem}</Notice> : null}
+              <ButtonRow>
+                <Button variant="danger" loading={deleting} onClick={() => void removeQuote()}>
+                  Yes, delete this quote
+                </Button>
+                <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+                  Keep this quote
+                </Button>
+              </ButtonRow>
+            </div>
+          ) : (
+            <Button variant="secondary" onClick={() => setConfirmDelete(true)}>
+              Delete this quote
+            </Button>
+          )}
+        </Card>
+      )}
 
       <ReadoutBar
         label="Your price"

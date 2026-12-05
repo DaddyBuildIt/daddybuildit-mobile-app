@@ -19,12 +19,15 @@ export function ApproveForm({
   wording,
   recordedNote,
   timeZone,
+  what = "quote",
 }: {
   token: string;
   fingerprint: string;
   wording: string;
   recordedNote: string;
   timeZone: string;
+  /** "change" for a change to a job the customer already approved. */
+  what?: "quote" | "change";
 }) {
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -65,8 +68,8 @@ export function ApproveForm({
     return (
       <Notice tone="success" title="Approved">
         {done.already
-          ? `This quote was already approved on ${done.when}.`
-          : `You approved this quote on ${done.when}. The shop can see it now.`}
+          ? `This ${what} was already approved on ${done.when}.`
+          : `You approved this ${what} on ${done.when}. The shop can see it now.`}
       </Notice>
     );
   }
