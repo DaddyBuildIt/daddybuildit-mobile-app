@@ -17,7 +17,7 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [x] 1. `packages/engine`: the pricing engine and its worked examples
 - [x] 2. `packages/db`: migrations, row security, access layer, tests
 - [x] 3. `apps/web` shell: Next.js, look and feel, checks, phone-size browser tests
-- [ ] 4. Phone prototype: the core loop for one shop, published as a private artifact
+- [x] 4. Phone prototype: the core loop for one shop, published as a private artifact
 - [ ] 5. Sign-in (emailed one-time code), shops and members, request context
 - [ ] 6. Shop rate, kinds of job, customers
 - [ ] 7. Quotes: builder, versions, send, the customer's page, approval
