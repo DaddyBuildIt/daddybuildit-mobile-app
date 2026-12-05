@@ -193,6 +193,62 @@ export function pills(
   );
 }
 
+/**
+ * One row of choices where nothing is chosen unless the maker taps one, with a
+ * way to take the choice back. Used for the optional one-tap facts. Each choice
+ * has the id `<id>-<code>`; the clear button is `<id>-clear`.
+ */
+export function choiceRow<T extends string>(
+  id: string,
+  legend: string,
+  options: [T, string][],
+  value: T | null,
+  onChange: (value: T | null) => void,
+  help?: string,
+): HTMLElement {
+  let current: T | null = value;
+  const group = h("div", { class: "bb-pills", role: "presentation" });
+  const inputs: HTMLInputElement[] = [];
+  const clearBtn = btn("Clear", {
+    variant: "quiet",
+    id: `${id}-clear`,
+    onClick: () => {
+      current = null;
+      for (const i of inputs) i.checked = false;
+      sync();
+      onChange(null);
+    },
+  });
+  const sync = () => {
+    clearBtn.hidden = current === null;
+  };
+  for (const [code, text] of options) {
+    const input = h("input", {
+      type: "radio",
+      name: id,
+      id: `${id}-${code}`,
+      value: code,
+      checked: code === current,
+      onChange: () => {
+        current = code;
+        sync();
+        onChange(code);
+      },
+    });
+    inputs.push(input);
+    group.appendChild(h("label", { class: "bb-pill" }, input, h("span", {}, text)));
+  }
+  sync();
+  return h(
+    "fieldset",
+    { class: "bb-field", id },
+    h("legend", { class: "bb-label" }, legend),
+    help ? h("p", { class: "bb-help" }, help) : null,
+    group,
+    clearBtn,
+  );
+}
+
 export function card(children: Child[], dark = false, extra = ""): HTMLElement {
   return h(
     "section",

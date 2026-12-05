@@ -1,6 +1,7 @@
 // The app's state lives here, in memory, and is mirrored to local storage on
 // every change. Anything that must still go to the shared database is kept in
 // a "not yet saved" list (also in local storage) until a write succeeds.
+import type { CustomerSource, LostReason, OverReason } from "@benchbook/engine";
 import type {
   AppState,
   DocKey,
@@ -314,6 +315,7 @@ export class Store {
     q.draft = draftFromVersion(last);
     q.approvedAt = null;
     q.approvedVersion = null;
+    this.clearLost(q);
     this.commit([`q:${id}`]);
   }
 
@@ -322,6 +324,40 @@ export class Store {
     if (!q || q.draft || q.versions.length === 0 || q.approvedAt) return;
     q.approvedAt = this.stamp();
     q.approvedVersion = q.versions[q.versions.length - 1]!.n;
+    this.clearLost(q);
+    this.commit([`q:${id}`]);
+  }
+
+  /** A quote that is back in play carries no lost mark, as in the full app. */
+  private clearLost(q: Quote) {
+    delete q.lostAt;
+    delete q.lostReason;
+  }
+
+  /** The customer said no. The reason is optional. Only a locked quote with no job can be lost. */
+  markLost(id: string, reason: LostReason | null): boolean {
+    const q = this.state.quotes[id];
+    if (!q || q.draft || q.versions.length === 0 || q.jobId || q.approvedAt) return false;
+    q.lostAt = this.stamp();
+    q.lostReason = reason;
+    this.commit([`q:${id}`]);
+    return true;
+  }
+
+  /** Undo "the customer said no". */
+  reopenLost(id: string) {
+    const q = this.state.quotes[id];
+    if (!q || !q.lostAt) return;
+    this.clearLost(q);
+    this.commit([`q:${id}`]);
+  }
+
+  /** Where the customer came from. Null clears it. */
+  setCustomerSource(id: string, source: CustomerSource | null) {
+    const q = this.state.quotes[id];
+    if (!q) return;
+    if (source === null) delete q.customerSource;
+    else q.customerSource = source;
     this.commit([`q:${id}`]);
   }
 
@@ -497,7 +533,12 @@ export class Store {
   }
 
   /** Finish a job. Returns false when the numbers do not work. */
-  finishJob(jobId: string, priceCents: number, feePercent: number): boolean {
+  finishJob(
+    jobId: string,
+    priceCents: number,
+    feePercent: number,
+    overReason: OverReason | null = null,
+  ): boolean {
     const job = this.state.jobs[jobId];
     const rate = this.rate();
     if (!job || job.status === "closed" || !rate) return false;
@@ -512,6 +553,7 @@ export class Store {
       priceCents,
       feePercent,
       closedAt: this.stamp(),
+      ...(overReason ? { overReason } : {}),
       rate: {
         overheadPerHourCents: rate.overheadPerHourCents,
         payPerHourCents: rate.payPerHourCents,

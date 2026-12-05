@@ -1,4 +1,12 @@
-import type { FinalRounding, QuoteInput, QuoteResult, Unit } from "@benchbook/engine";
+import type {
+  CustomerSource,
+  FinalRounding,
+  LostReason,
+  OverReason,
+  QuoteInput,
+  QuoteResult,
+  Unit,
+} from "@benchbook/engine";
 
 /** Everything the owner types is kept as text until the engine reads it. */
 export interface RateInputs {
@@ -78,6 +86,12 @@ export interface Quote {
   approvedAt: string | null;
   approvedVersion: number | null;
   jobId: string | null;
+  /** When the customer said no. Absent or null while the quote is not lost. */
+  lostAt?: string | null;
+  /** Why they said no, if the maker chose a reason. Only with lostAt. */
+  lostReason?: LostReason | null;
+  /** Where the customer came from, if the maker said. */
+  customerSource?: CustomerSource | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -111,6 +125,8 @@ export interface Closeout {
   priceCents: number;
   feePercent: number;
   closedAt: string;
+  /** Why the job ran over, if it did and the maker chose a reason. */
+  overReason?: OverReason | null;
   /** The shop's overhead and pay an hour when the job was closed. */
   rate: { overheadPerHourCents: number; payPerHourCents: number };
 }

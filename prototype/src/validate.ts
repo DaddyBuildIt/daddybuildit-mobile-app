@@ -15,6 +15,7 @@ import type {
   TimeEntry,
 } from "./types";
 import { isId, isRecord } from "./util";
+import { isCustomerSource, isLostReason, isOverReason } from "./labels";
 
 export class ShapeError extends Error {}
 
@@ -181,6 +182,24 @@ function version(v: unknown): QuoteVersion {
   };
 }
 
+/** A code that must be on its list. Absent stays absent (older saves), null stays null. */
+function code<T extends string>(
+  v: unknown,
+  ok: (x: unknown) => x is T,
+  what: string,
+): T | null | undefined {
+  if (v === undefined || v === null) return v;
+  if (!ok(v)) fail(`${what} is not one the app knows.`);
+  return v;
+}
+
+/** Leaves out keys that were not in the saved data, so an older save reads back exactly as it was. */
+function optional<T extends Record<string, unknown>>(o: T): Partial<T> {
+  const out: Partial<T> = {};
+  for (const k of Object.keys(o) as (keyof T)[]) if (o[k] !== undefined) out[k] = o[k];
+  return out;
+}
+
 function quote(id: string, v: unknown): Quote {
   const q = obj(v, "A quote");
   if (q.id !== id || !isId(id)) fail("A quote has a bad id.");
@@ -194,6 +213,11 @@ function quote(id: string, v: unknown): Quote {
     approvedAt: nullableText(q.approvedAt, "An approval time"),
     approvedVersion: q.approvedVersion == null ? null : whole(q.approvedVersion, "A version", 1),
     jobId: q.jobId == null ? null : isId(q.jobId) ? q.jobId : fail("A quote has a bad job id."),
+    ...optional({
+      lostAt: q.lostAt == null ? q.lostAt : text(q.lostAt, "A lost time", 40),
+      lostReason: code(q.lostReason, isLostReason, "A reason a quote was lost"),
+      customerSource: code(q.customerSource, isCustomerSource, "A customer source"),
+    }),
     createdAt: text(q.createdAt, "A created time", 40),
     updatedAt: text(q.updatedAt, "An updated time", 40),
   };
@@ -239,6 +263,7 @@ function closeout(v: unknown): Closeout | null {
     priceCents: whole(c.priceCents, "A price", 0, 1e11),
     feePercent: numberValue(c.feePercent, "A fee"),
     closedAt: text(c.closedAt, "A closed time", 40),
+    ...optional({ overReason: code(c.overReason, isOverReason, "A reason a job ran over") }),
     rate: {
       overheadPerHourCents: whole(r.overheadPerHourCents, "An overhead rate", -1e11, 1e11),
       payPerHourCents: whole(r.payPerHourCents, "A pay rate", -1e11, 1e11),

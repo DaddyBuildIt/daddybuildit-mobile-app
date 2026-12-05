@@ -17,6 +17,7 @@ import {
   bigNumber,
   btn,
   card,
+  choiceRow,
   empty,
   linkBtn,
   notice,
@@ -32,6 +33,9 @@ import type { Ctx, View } from "../ui/ctx";
 import type { Job } from "../types";
 import { clockText, describeSeconds, formatDay, formatWhen, todayText } from "../util";
 import { jobStages, minutesText, signed } from "./common";
+import { jobRanOver } from "../numbers";
+import { OVER_LABELS, OVER_OPTIONS } from "../labels";
+import type { OverReason } from "@benchbook/engine";
 
 export function jobsView(ctx: Ctx): View {
   const jobs = Object.values(ctx.store.state.jobs).sort((a, b) =>
@@ -180,6 +184,17 @@ export function jobView(ctx: Ctx, id: string): View {
     const view = computeJobCloseout(job, c.priceCents, c.feePercent, c.rate);
     sections.push(closeoutBlock(view, job, c.priceCents, c.feePercent));
     sections.push(notice("success", "Finished", `Closed on ${formatWhen(c.closedAt)}.`));
+    if (jobRanOver(job)) {
+      sections.push(
+        card([
+          h("h2", {}, "Why it ran over"),
+          rows(
+            [["Reason", c.overReason ? OVER_LABELS[c.overReason] : "No reason given"]],
+            "job-over-reason",
+          ),
+        ]),
+      );
+    }
     sections.push(logLists(ctx, job, false));
   }
   if (job.status === "open") sections.push(logLists(ctx, job, true));
@@ -653,6 +668,22 @@ export function finishView(ctx: Ctx, id: string): View {
     },
   });
   let ready: { cents: number; fee: number } | null = null;
+  // Only a job that ran over is asked why. One optional tap, nothing chosen.
+  let overReason: OverReason | null = null;
+  const overCard = jobRanOver(job)
+    ? card([
+        choiceRow<OverReason>(
+          "fin-over",
+          "Why did it run over?",
+          OVER_OPTIONS,
+          null,
+          (v) => {
+            overReason = v;
+          },
+          "Optional. You can skip this.",
+        ),
+      ])
+    : null;
 
   function update() {
     priceField.setError(null);
@@ -692,7 +723,7 @@ export function finishView(ctx: Ctx, id: string): View {
   }
   save.addEventListener("click", () => {
     if (!ready) return;
-    if (store.finishJob(job.id, ready.cents, ready.fee)) {
+    if (store.finishJob(job.id, ready.cents, ready.fee, overReason)) {
       ctx.go(`job-${job.id}`);
     } else {
       ctx.toast("The job could not be closed. Check the numbers.");
@@ -709,6 +740,7 @@ export function finishView(ctx: Ctx, id: string): View {
         feeField.root,
       ),
     ]),
+    overCard,
     result,
     save,
   ]);

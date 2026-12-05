@@ -20,6 +20,7 @@ export function quoteStatus(q: Quote): string {
   if (q.draft) return q.versions.length > 0 ? `Draft of version ${q.versions.length + 1}` : "Draft";
   if (q.jobId) return "Job started";
   if (q.approvedAt) return `Approved ${formatDay(q.approvedAt.slice(0, 10))}`;
+  if (q.lostAt) return "The customer said no";
   const last = q.versions[q.versions.length - 1];
   return last ? `Locked, version ${last.n}` : "Draft";
 }

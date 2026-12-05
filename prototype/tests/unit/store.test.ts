@@ -178,7 +178,7 @@ describe("export and restore", () => {
     const doc = JSON.parse(text);
     expect(doc.benchbook).toBe("export");
     expect(doc.engineVersion).toBe(ENGINE_VERSION);
-    expect(doc.quotes).toHaveLength(3);
+    expect(doc.quotes).toHaveLength(5);
     expect(doc.jobs).toHaveLength(5);
     const back = parseExport(text);
     expect(back.shop).toEqual(store.state.shop);

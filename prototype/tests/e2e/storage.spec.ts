@@ -246,7 +246,10 @@ test("data saved by the earlier version shows in Your numbers and is left untouc
   await expect(page.locator("#num-hour")).toContainText("Dining table");
   await expect(page.locator("#num-stages")).toContainText("Joinery");
   await expect(page.locator("#num-quotes")).toContainText("Waiting");
-  await expect(page.locator("#num-quotes .bb-num-figures")).not.toContainText(/win rate|lost/i);
+  // Nothing in this older save was lost: a lost count of 0, and 3 won of 3 is 100%.
+  await expect(page.locator("#num-quotes .bb-num-figures")).toContainText("Lost");
+  await expect(page.locator("#num-quotes .bb-num-figures")).toContainText("Win rate");
+  await expect(page.locator("#num-quotes .bb-num-figures")).toContainText("Win rate100%");
   await expect(page.locator("#num-booked")).toContainText("6 hours");
   await expect(page.locator("#num-rate")).toContainText("Not enough yet");
   const stored = await page.evaluate(() => window.localStorage.getItem("bb.state.v1"));
