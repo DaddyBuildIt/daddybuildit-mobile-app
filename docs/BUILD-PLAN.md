@@ -52,7 +52,7 @@ web address, Stripe) needs his yes, because each costs money or an account.
       Done 2026-12-05. Everything it asked for is fixed (migrations 0009 to
       0012, the shared phone and the timer); the owner's list is
       docs/GO-LIVE.md
-- [ ] 13. What the numbers tell the maker. The owner said on 2026-12-05 that
+- [x] 13. What the numbers tell the maker. The owner said on 2026-12-05 that
       the app must be "much more complete and excellent" in how data is
       collected, processed and made valuable. Plain arithmetic over the shop's
       own records, worked in `packages/engine`. No AI, nothing pooled across shops
