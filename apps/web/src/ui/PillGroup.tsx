@@ -66,7 +66,7 @@ export function PillGroup({
         </span>
       ) : null}
       {error ? (
-        <span className="bb-error" id={errorId}>
+        <span className="bb-error" id={errorId} role="alert">
           <span className="bb-sr-only">Problem: </span>
           {error}
         </span>

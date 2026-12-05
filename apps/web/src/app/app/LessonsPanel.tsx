@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Notice, TextInput } from "@/ui";
 import { apiDelete, apiPost } from "@/lib/api-client";
 import {
@@ -12,6 +12,9 @@ import {
   type KindLessons,
   type SuggestionView,
 } from "@/lib/closeout";
+
+/** A stage name made safe to use inside an element id. */
+const slug = (stage: string) => stage.replace(/[^A-Za-z0-9]+/g, "-");
 
 type Action = { action: "accept" } | { action: "edit"; multiplier: number } | { action: "dismiss" };
 
@@ -38,6 +41,18 @@ export function LessonsPanel({
   const [typed, setTyped] = useState("");
   const [typedProblem, setTypedProblem] = useState<string>();
   const [removing, setRemoving] = useState<string | null>(null);
+  // What was just done, said in a polite status that also takes focus: the button
+  // that was pressed is gone by then, so focus would otherwise fall to the top of the page.
+  const [said, setSaid] = useState<string>();
+  const statusLine = useRef<HTMLDivElement>(null);
+  // Where focus goes when a step opens or closes: the id of the control to land on.
+  const [landOn, setLandOn] = useState<string>();
+  useEffect(() => {
+    if (landOn) document.getElementById(landOn)?.focus();
+  }, [landOn]);
+  useEffect(() => {
+    if (said) statusLine.current?.focus();
+  }, [said]);
 
   if (!lessons.kind) {
     return (
@@ -56,11 +71,17 @@ export function LessonsPanel({
     setBusy(null);
     if (!res.ok) return setProblem(res.error.message);
     setEditing(null);
+    setSaid(
+      body.action === "dismiss"
+        ? `Dismissed the suggestion for ${s.stage}.`
+        : `Saved the number for ${s.stage}.`,
+    );
     onChange(res.data.lessons);
   }
 
   function startEdit(s: SuggestionView) {
     setEditing(s.id);
+    setLandOn(`edit-${s.id}`);
     setTyped(multiplierText(s.multiplier));
     setTypedProblem(undefined);
   }
@@ -80,6 +101,7 @@ export function LessonsPanel({
     setBusy(null);
     setRemoving(null);
     if (!res.ok) return setProblem(res.error.message);
+    setSaid(`Removed ${stage}.`);
     onChange(res.data.lessons);
   }
 
@@ -99,6 +121,9 @@ export function LessonsPanel({
 
   return (
     <div className="stack">
+      <div ref={statusLine} role="status" tabIndex={-1}>
+        {said ? <p>{said}</p> : null}
+      </div>
       {problem ? <Notice tone="error">{problem}</Notice> : null}
 
       {lessons.offers.length > 0 ? (
@@ -130,6 +155,7 @@ export function LessonsPanel({
                 {editing === s.id ? (
                   <div className="stack">
                     <TextInput
+                      id={`edit-${s.id}`}
                       label={`Number to use for ${s.stage}`}
                       help="For example 1.2 means 20 percent more time."
                       inputMode="decimal"
@@ -144,7 +170,13 @@ export function LessonsPanel({
                       <Button loading={busy === s.id} onClick={() => void saveEdit(s)}>
                         Save this number
                       </Button>
-                      <Button variant="secondary" onClick={() => setEditing(null)}>
+                      <Button
+                        variant="secondary"
+                        onClick={() => {
+                          setEditing(null);
+                          setLandOn(`change-${s.id}`);
+                        }}
+                      >
                         Cancel
                       </Button>
                     </div>
@@ -160,6 +192,7 @@ export function LessonsPanel({
                     </Button>
                     <Button
                       variant="secondary"
+                      id={`change-${s.id}`}
                       aria-label={`Change the number for ${s.stage}`}
                       onClick={() => startEdit(s)}
                     >
@@ -218,7 +251,14 @@ export function LessonsPanel({
                       >
                         Yes, remove it
                       </Button>
-                      <Button variant="secondary" onClick={() => setRemoving(null)}>
+                      <Button
+                        id={`keep-${slug(kind.id + m.stage)}`}
+                        variant="secondary"
+                        onClick={() => {
+                          setRemoving(null);
+                          setLandOn(`remove-${slug(kind.id + m.stage)}`);
+                        }}
+                      >
                         Keep it
                       </Button>
                     </div>
@@ -227,8 +267,12 @@ export function LessonsPanel({
                   <div className="bb-actions">
                     <Button
                       variant="quiet"
+                      id={`remove-${slug(kind.id + m.stage)}`}
                       aria-label={`Remove ${m.stage}`}
-                      onClick={() => setRemoving(m.stage)}
+                      onClick={() => {
+                        setRemoving(m.stage);
+                        setLandOn(`keep-${slug(kind.id + m.stage)}`);
+                      }}
                     >
                       Remove
                     </Button>

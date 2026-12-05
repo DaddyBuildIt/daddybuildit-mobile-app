@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Button, Card, Notice } from "@/ui";
 import { apiPost } from "@/lib/api-client";
 import type { CloseoutView, KindLessons } from "@/lib/closeout";
@@ -27,6 +27,26 @@ export function CloseOutCard({ env }: { env: JobEnv }) {
   // Why it ran over: optional, "" when nothing is chosen.
   const [overReason, setOverReason] = useState("");
   const key = useIdempotencyKey();
+  // The button that opens the review goes away, so the review's heading takes focus.
+  const heading = useRef<HTMLHeadingElement>(null);
+  const first = useRef(true);
+  useEffect(() => {
+    if (first.current) {
+      first.current = false;
+      return;
+    }
+    if (reviewing) heading.current?.focus();
+    else document.getElementById("close-out-start")?.focus();
+  }, [reviewing]);
+
+  // The card you were in is gone once the job is closed: move to the closed job's card.
+  const closedHere = useRef(false);
+  useEffect(() => {
+    if (job.status === "closed" && closedHere.current) {
+      closedHere.current = false;
+      document.getElementById("closed-card")?.focus();
+    }
+  }, [job.status]);
 
   if (job.status !== "done" || !job.progress) return null;
 
@@ -50,6 +70,7 @@ export function CloseOutCard({ env }: { env: JobEnv }) {
     key.done();
     setLessons(res.data.lessons);
     setJob(res.data.job);
+    closedHere.current = true;
   }
 
   return (
@@ -63,12 +84,16 @@ export function CloseOutCard({ env }: { env: JobEnv }) {
               You look it over first.
             </p>
             <div className="bb-actions">
-              <Button onClick={() => setReviewing(true)}>Close out this job</Button>
+              <Button id="close-out-start" onClick={() => setReviewing(true)}>
+                Close out this job
+              </Button>
             </div>
           </>
         ) : (
           <>
-            <h3>Look this over first</h3>
+            <h3 ref={heading} tabIndex={-1}>
+              Look this over first
+            </h3>
             <CloseoutNumbers numbers={job.progress} label="Review" />
             {waiting.length > 0 ? (
               <Notice tone="warning">

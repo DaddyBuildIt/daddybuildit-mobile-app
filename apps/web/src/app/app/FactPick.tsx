@@ -1,3 +1,4 @@
+import { useRef } from "react";
 import { Button, PillGroup } from "@/ui";
 import type { FactOption } from "@/lib/facts";
 
@@ -21,8 +22,14 @@ export function FactPick({
   onChange: (value: string) => void;
   disabled?: boolean;
 }) {
+  const box = useRef<HTMLDivElement>(null);
+  function clear() {
+    onChange("");
+    // The button goes away with the choice, so keep the place: the first choice takes focus.
+    box.current?.querySelector<HTMLInputElement>('input[type="radio"]:not(:disabled)')?.focus();
+  }
   return (
-    <div className="stack">
+    <div className="stack" ref={box}>
       <PillGroup
         legend={legend}
         help="Optional. You can skip this."
@@ -34,7 +41,7 @@ export function FactPick({
       />
       {value !== "" ? (
         <div>
-          <Button variant="secondary" disabled={disabled} onClick={() => onChange("")}>
+          <Button variant="secondary" disabled={disabled} onClick={clear}>
             Clear my choice
           </Button>
         </div>
