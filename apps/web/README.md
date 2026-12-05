@@ -242,3 +242,15 @@ test("the quotes list loads", async ({ page, as }) => {
   reads the shop and role itself with `resolveShop`.
 - `GET /api/v1/activity` pages `audit_log`. The app cannot write to that table
   (the database does, by trigger), so there is no helper for it.
+
+## Route tests on a real Postgres server
+
+`tests/unit/server/harness.ts` uses PGlite by default. With `BB_TEST_PG_URL`
+set (see `packages/db/README.md`, "Running the tests on a real Postgres
+server"), `npm run test:pg` gives each test file its own database on that
+server, and the routes run through a login that is only a member of the three
+app roles, the way production will. The connection `startServer()` returns is
+the administrator's, so tests can still set up and look at rows. Write route
+tests so they pass both ways: reach the database through the routes, or
+through that returned connection, never by assuming the app's own connection
+may read tables.

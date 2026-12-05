@@ -4,7 +4,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { GET as outbox } from "@/app/api/v1/test/outbox/route";
 import { POST as requestCode } from "@/app/api/v1/auth/request-code/route";
 import { setConfigForTests } from "@/server/config";
-import { call, startServer, stopServer, testConfig } from "./harness";
+import { call, ON_REAL_SERVER, startServer, stopServer, testConfig } from "./harness";
 
 let db: DbConnection;
 
@@ -54,12 +54,26 @@ describe("the browser-test outbox route", () => {
     expect((await read()).status).toBe(404);
   });
 
-  it("gives the newest message only with BB_TEST_HOOKS=1 on the in-process database", async () => {
-    setConfigForTests(testConfig({ BB_TEST_HOOKS: "1" }));
-    const res = await read();
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body.kind).toBe("sign_in_code");
-    expect(body.code).toMatch(/^\d{6}$/);
-  });
+  // The hook reads the outbox as the connection's own role, which only PGlite's superuser can do.
+  it.skipIf(ON_REAL_SERVER)(
+    "gives the newest message only with BB_TEST_HOOKS=1 on the in-process database",
+    async () => {
+      setConfigForTests(testConfig({ BB_TEST_HOOKS: "1" }));
+      const res = await read();
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.kind).toBe("sign_in_code");
+      expect(body.code).toMatch(/^\d{6}$/);
+    },
+  );
+
+  // Only with BB_TEST_PG_URL: the second lock. Even if the settings were ever wrong, the
+  // web app's own login cannot read the outbox, so the hook has nothing to give.
+  it.runIf(ON_REAL_SERVER)(
+    "on a real server the database itself refuses the hook, whatever the settings say",
+    async () => {
+      setConfigForTests(testConfig({ BB_TEST_HOOKS: "1" }));
+      await expect(read()).rejects.toMatchObject({ code: "42501" });
+    },
+  );
 });

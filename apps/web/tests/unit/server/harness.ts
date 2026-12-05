@@ -1,4 +1,5 @@
-import { createPgliteDb, migrate, type DbConnection } from "@benchbook/db";
+import { randomBytes } from "node:crypto";
+import { createPgDb, createPgliteDb, migrate, type DbConnection } from "@benchbook/db";
 import { loadConfig, setConfigForTests, type Config } from "@/server/config";
 import { setDbForTests } from "@/server/db";
 import { setEmailSenderForTests } from "@/server/email";
@@ -9,6 +10,12 @@ import { POST as verifyCodeRoute } from "@/app/api/v1/auth/verify-code/route";
 /**
  * A server with an in-memory database, for tests that call route handlers
  * directly with a Request. No network, no files.
+ *
+ * With BB_TEST_PG_URL set (a throwaway Postgres server on this machine, see
+ * packages/db/README.md), each test file gets its own database there instead,
+ * and the routes run the way production will: through a login that is only a
+ * member of the three app roles. The connection `startServer` returns is the
+ * administrator's, for setting up and looking at rows.
  */
 
 export const APP_URL = "http://127.0.0.1:3200";
@@ -18,11 +25,86 @@ export function testConfig(env: Record<string, string> = {}): Config {
   return loadConfig({ NODE_ENV: "test", SESSION_SECRET: TEST_SECRET, APP_URL, ...env });
 }
 
-export async function startServer(env: Record<string, string> = {}): Promise<DbConnection> {
-  const db = await createPgliteDb();
+const REAL_SERVER_URL = process.env.BB_TEST_PG_URL || undefined;
+/** True when the routes under test run on a real Postgres server, not PGlite. */
+export const ON_REAL_SERVER = REAL_SERVER_URL !== undefined;
+/** The web app's kind of login on the throwaway server: no table rights of its own. */
+const WEB_LOGIN = "bb_web_test";
+
+function databaseUrl(serverUrl: string, database: string, user?: string): string {
+  const url = new URL(serverUrl);
+  url.pathname = `/${database}`;
+  if (user) {
+    url.username = user;
+    url.password = "";
+  }
+  return url.toString();
+}
+
+async function onServer(serverUrl: string, sql: string): Promise<void> {
+  const admin = createPgDb(serverUrl, { max: 1 });
+  try {
+    await admin.exec(sql);
+  } finally {
+    await admin.close();
+  }
+}
+
+/**
+ * Drops a test database once its connections have gone. A closed pool's
+ * connections take a moment to leave the server, so this waits and tries
+ * again instead of forcing them off (which reaches the closing sockets as an
+ * error nobody is listening for).
+ */
+async function dropDatabase(serverUrl: string, database: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await onServer(serverUrl, `drop database if exists ${database}`);
+      return;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "55006" || attempt >= 40) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+}
+
+/** What to close, and drop, when a test file's server stops. */
+const cleanups = new WeakMap<DbConnection, () => Promise<void>>();
+
+async function realDatabases(serverUrl: string): Promise<{ db: DbConnection; app: DbConnection }> {
+  const database = `bb_webtest_${randomBytes(8).toString("hex")}`;
+  await onServer(serverUrl, `create database ${database}`);
+  const db = createPgDb(databaseUrl(serverUrl, database), { max: 4 });
   await migrate(db);
+  await db.exec(`
+    do $$ begin
+      if not exists (select 1 from pg_roles where rolname = '${WEB_LOGIN}') then
+        create role ${WEB_LOGIN} login noinherit;
+      end if;
+    end $$;
+    grant bb_app, bb_public, bb_auth to ${WEB_LOGIN};
+  `);
+  const app = createPgDb(databaseUrl(serverUrl, database, WEB_LOGIN), { max: 8 });
+  cleanups.set(db, async () => {
+    await app.close();
+    await db.close();
+    await dropDatabase(serverUrl, database);
+  });
+  return { db, app };
+}
+
+export async function startServer(env: Record<string, string> = {}): Promise<DbConnection> {
+  let db: DbConnection;
+  let app: DbConnection;
+  if (REAL_SERVER_URL) {
+    ({ db, app } = await realDatabases(REAL_SERVER_URL));
+  } else {
+    db = await createPgliteDb();
+    await migrate(db);
+    app = db;
+  }
   setConfigForTests(testConfig(env));
-  setDbForTests(db);
+  setDbForTests(app);
   setRateLimiterForTests(new MemoryRateLimiter());
   setEmailSenderForTests(undefined);
   return db;
@@ -32,7 +114,9 @@ export async function stopServer(db: DbConnection): Promise<void> {
   setDbForTests(undefined);
   setConfigForTests(undefined);
   setRateLimiterForTests(undefined);
-  await db.close();
+  const cleanup = cleanups.get(db);
+  if (cleanup) await cleanup();
+  else await db.close();
 }
 
 type Handler = (

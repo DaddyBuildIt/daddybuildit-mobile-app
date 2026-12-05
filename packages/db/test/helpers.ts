@@ -37,6 +37,24 @@ async function onServer(serverUrl: string, sql: string): Promise<void> {
   }
 }
 
+/**
+ * Drops a test database once its connections have gone. A closed pool's
+ * connections take a moment to leave the server, so this waits and tries
+ * again instead of forcing them off (which reaches the closing sockets as an
+ * error nobody is listening for).
+ */
+async function dropDatabase(serverUrl: string, database: string): Promise<void> {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await onServer(serverUrl, `drop database if exists ${database}`);
+      return;
+    } catch (error) {
+      if ((error as { code?: string }).code !== "55006" || attempt >= 40) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+  }
+}
+
 /** A new, empty database on the real server, dropped again when closed. */
 async function freshRealDb(serverUrl: string): Promise<DbConnection & { database: string }> {
   const database = `bb_test_${randomBytes(8).toString("hex")}`;
@@ -50,7 +68,7 @@ async function freshRealDb(serverUrl: string): Promise<DbConnection & { database
     tx: db.tx,
     close: async () => {
       await db.close();
-      await onServer(serverUrl, `drop database if exists ${database} with (force)`);
+      await dropDatabase(serverUrl, database);
     },
   };
 }

@@ -38,12 +38,13 @@ web address, Stripe) needs his yes, because each costs money or an account.
 
 ## Still to settle before going live (found while building)
 
-- Done 2026-12-05: the database tests pass on a real Postgres 16.15 server on
-  this machine (84 of 84 that apply), with a production-style login and 90
-  requests at once (`packages/db/README.md`, "Running the tests on a real
-  Postgres server"). Still owed: the web app's own route tests on a real
-  server, and a first run on the hosted database once the owner picks one
-  (the first migration creates roles, which some hosts restrict).
+- Done 2026-12-05: the database tests and the web app's route tests pass on a
+  real Postgres 16.15 server on this machine (84 and 184, all that apply),
+  with a production-style login and 90 requests at once
+  (`npm run test:pg`; `packages/db/README.md`, "Running the tests on a real
+  Postgres server"). Still owed: a first run on the hosted database once the
+  owner picks one (the first migration creates roles, which some hosts
+  restrict).
 - The sign-in code sits in plain text in the mail outbox. That must change
   when a real email sender is wired.
 - Rate limits are counted in memory, per server process. They need a shared

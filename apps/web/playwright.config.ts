@@ -98,8 +98,9 @@ export default defineConfig({
       SESSION_SECRET: "browser-tests-only-session-secret-not-for-real-use",
       // Every test signs in from 127.0.0.1, so the per-address limits are raised for
       // this run only (allowed only on the in-process database). The limits themselves
-      // are proven by the unit tests.
-      RATE_LIMIT_SCALE: "20",
+      // are proven by the unit tests. The whole run signs in a few hundred times in
+      // five minutes, and 20 times the limit stopped being enough at about 500 tests.
+      RATE_LIMIT_SCALE: "100",
     },
   },
 });

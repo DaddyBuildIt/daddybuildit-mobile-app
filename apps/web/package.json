@@ -10,6 +10,7 @@
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "test:pg": "vitest run --no-file-parallelism tests/unit/server",
     "test:e2e": "playwright test"
   },
   "dependencies": {

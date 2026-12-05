@@ -1314,22 +1314,30 @@ connections stay apart. The same tests run on a real server when
 `BB_TEST_PG_URL` is set:
 
 ```bash
-BB_TEST_PG_URL="postgres://postgres@127.0.0.1:54329/postgres" npm run test:pg -w @benchbook/db
+BB_TEST_PG_URL="postgres://postgres@127.0.0.1:54329/postgres" npm run test:pg
 ```
+
+Run from the repository root, that runs this package's tests and then the
+web app's route tests (`apps/web/tests/unit/server`), whose routes then go
+through a login that is only a member of the three app roles.
 
 - Point it only at a throwaway server on this machine, never at one that
   holds real data. The login must be able to create databases and roles.
-- Each test file creates its own database named `bb_test_...` and drops it
-  when it closes. The four `bb_` roles are created once for the server and
-  stay.
+- Each test file creates its own database named `bb_test_...` (or
+  `bb_webtest_...` for the web app) and drops it when it closes. The four
+  `bb_` roles and the test login `bb_web_test` are created once for the
+  server and stay.
 - `test:pg` runs the files one after another, because roles belong to the
   whole server and two files creating them at the same moment would collide.
 - `test/real-server.test.ts` runs only here. It signs in the way production
   will (a login that is only a member of `bb_app`, `bb_public` and `bb_auth`)
   and runs 90 requests at once.
 
-Last run: 2026-12-05, PostgreSQL 16.15 on this machine, 84 passed and 1 not
-applicable (a check that only makes sense on PGlite).
+Last run: 2026-12-05, PostgreSQL 16.15 on this machine. This package: 84
+passed and 1 not applicable (a check that only makes sense on PGlite). The web
+app's routes: 184 passed and 1 not applicable (the browser-test hook, which
+only PGlite can serve; on the real server its place is taken by a test that
+the database refuses it).
 
 | File                       | Proves                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | -------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
