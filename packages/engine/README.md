@@ -20,7 +20,8 @@ a single HTML page.
 - [Errors](#errors)
 - [API](#api): [shop rate](#computeshoprate), [quote](#computequote),
   [close-out](#computecloseout), [suggestions](#suggestmultipliers),
-  [applying them](#applymultipliers), [job check](#computejobcheck),
+  [the maker's own estimate](#rawestimate), [applying them](#applymultipliers),
+  [job check](#computejobcheck),
   [margin and markup](#margin-and-markup), [units](#units),
   [fingerprint](#canonicalizequote), [money text](#money-text), [version](#engine_version)
 - [Worked examples](#worked-examples)
@@ -382,12 +383,15 @@ interface ClosedJob {
   kind?: string; // used only when options.kind is set
   quotedMinutesByStage: StageMinutes;
   actualMinutesByStage: StageMinutes;
+  rawMinutesByStage?: StageMinutes; // the maker's own estimate (rawEstimate); 1.1.0
 }
 interface SuggestOptions {
   kind?: string; // only jobs of this kind; left out = all jobs given are one kind
   minJobs?: number; // whole number, at least 1, at most 1,000,000; default 3
   minMultiplier?: number; // default 0.5, up to 3 places
   maxMultiplier?: number; // default 3, up to 3 places, at most 1,000; not below minMultiplier
+  inUse?: Record<string, number>; // multipliers in use by stage (left out = 1); above 0; 1.1.0
+  closeEnoughPercent?: number; // 0 to 100, 2 places; default 5; 1.1.0
 }
 interface StageSuggestion {
   stage: string;
@@ -397,6 +401,8 @@ interface StageSuggestion {
   jobIds: string[]; // the jobs behind it, in the order given
   ratios: number[]; // each job's actual / quoted, same order as jobIds, 3 places
   skippedJobIds: string[]; // quoted the stage but logged no time on it: left out (1.0.1)
+  inUse: number; // the multiplier in use for the stage, 1 when none (1.1.0)
+  worthOffering: boolean; // false within closeEnoughPercent of inUse (1.1.0)
 }
 interface StageWithTooFewJobs {
   stage: string;
@@ -409,6 +415,7 @@ interface SuggestResult {
   minJobs: number;
   minMultiplier: number;
   maxMultiplier: number;
+  closeEnoughPercent: number; // 1.1.0
   suggestions: StageSuggestion[]; // first-appearance order of the stage across the jobs
   tooFewJobs: StageWithTooFewJobs[];
   working: Working;
@@ -425,6 +432,21 @@ actual / quoted (with an even count, halfway between the two middle ratios), wor
 exactly, then held between the limits and rounded half up to 3 places. A suggestion never
 changes anything by itself.
 
+**Judge against the maker's own estimate (1.1.0).** When a job carries `rawMinutesByStage`
+(the time the maker put down before any lesson from past jobs was applied, from
+[`rawEstimate`](#rawestimate)), each ratio is actual / that estimate and the job's quoted
+minutes are not used; a job without it is judged on its quoted minutes. The multiplier is
+then what a raw estimate should be multiplied by. Judged on quoted minutes instead, jobs
+quoted with a lesson come out near 1, and the median drifts back toward 1, which would offer
+to take the lesson away (`test/lessons-hold.test.ts` plays the whole story).
+
+**Worth offering (1.1.0).** `worthOffering` is false when
+`|multiplier - inUse| <= inUse x closeEnoughPercent / 100` (worked exactly): the multiplier
+in use (or none, 1) still fits the jobs, so there is nothing to offer. With 1.6 in use and
+jobs at 1.58 to 1.63 times the estimate, nothing is offered; when they take 1.3 times, 1.3
+is. With `inUse` given, the working adds "in use now x 1.6, within 5%, so nothing is
+offered" (or "more than 5% away, so it is offered").
+
 Any bad option (wrong type, `null`, a fraction for `minJobs`, below zero, too many decimal
 places, over a limit, `minMultiplier` above `maxMultiplier`, options that are not an object)
 throws `INVALID_OPTION` with `field` set to the option, for example `"options.minJobs"`.
@@ -433,6 +455,46 @@ Options left out (or `options` itself `null`, or `kind: null`) take the defaults
 ```ts
 const s = suggestMultipliers(jobs, { kind: "dining table" });
 // s.suggestions[0] { stage: "milling", multiplier: 1.175, medianRatio: 1.175, clamped: false, jobIds: ["A","B","C","D"], ... }
+```
+
+### `rawEstimate`
+
+```ts
+function rawEstimate(input: EstimateInput): EstimateResult;
+
+interface EstimateInput {
+  labour: { id: string; stage: string; minutes: number }[]; // the quote's labour lines
+  lessonsApplied?: Record<string, number> | null; // line id to the multiplier applied
+  rawMinutes?: Record<string, number> | null; // line id to the minutes typed before it
+}
+interface EstimateLine {
+  id: string;
+  stage: string;
+  minutes: number; // quoted
+  rawMinutes: number; // the maker's own estimate, up to 3 places
+  multiplier: number | null;
+  source: "no_lesson" | "typed" | "worked_back";
+}
+interface EstimateResult {
+  minutesByStage: StageMinutes; // first-appearance order
+  lines: EstimateLine[];
+  working: Working;
+}
+```
+
+The maker's own estimate (1.1.0), line by line: with no lesson the quoted minutes; with a
+lesson and the typed minutes kept, those minutes, as long as the lesson applied to them
+(whole minutes, half up, as `applyMultipliers` does) still gives the quoted minutes;
+otherwise (a quote stored before the typed minutes were kept, or a line changed by hand
+after the lesson) quoted minutes / multiplier, to 3 places, half up. Marks for lines not on
+the quote are ignored. A multiplier of 0 throws `INVALID_INPUT`.
+
+```ts
+rawEstimate({
+  labour: [{ id: "l2", stage: "finish", minutes: 160 }],
+  lessonsApplied: { l2: 1.65 },
+  rawMinutes: { l2: 97 },
+}).minutesByStage; // { finish: 97 }, not 160 / 1.65 = 96.97
 ```
 
 ### `applyMultipliers`
@@ -649,7 +711,12 @@ canonicalizeQuote({
 function formatCents(cents: number): string;
 function parseMoneyToCents(text: string): number;
 function sumCents(values: number[]): number;
+function changeInCents(beforeCents: number, afterCents: number): number;
 ```
+
+`changeInCents` (1.1.0) is after - before in whole cents, below zero when the price went
+down: how much a change to a job moves its total. Both are checked like any money input
+(`beforeCents`, `afterCents`).
 
 `sumCents` adds whole-cent amounts (expenses, deposits) so no screen adds money itself. Each
 amount is checked like any other money input (`values[2]` names a bad one: whole cents, zero
@@ -680,7 +747,7 @@ optional `.` with one or two digits.
 ### `ENGINE_VERSION`
 
 ```ts
-const ENGINE_VERSION: string; // "1.0.1"
+const ENGINE_VERSION: string; // "1.1.0"
 ```
 
 Stored with every quote version and included in `canonicalizeQuote`. Any change to a
@@ -692,6 +759,19 @@ Also exported: `MAX_INPUT_CENTS` (100,000,000,000), `QUANTITY_PLACES` (3),
 
 #### Changes
 
+- **1.1.0** (2026-12-05)
+  - Suggestions can be judged against the maker's own estimate before any lesson
+    (`ClosedJob.rawMinutesByStage`, worked out by the new `rawEstimate`), so a lesson in
+    use is neither offered again nor offered for removal while jobs keep matching it.
+  - Each suggestion says whether it is worth offering against the multiplier in use
+    (`inUse`, `worthOffering`; options `inUse` and `closeEnoughPercent`, default 5%).
+  - `changeInCents` for how much a change to a job moves its total.
+  - The version is raised because what a suggestion means changed: suggestions and
+    close-outs stored from now on carry 1.1.0, and older ones keep 1.0.1. Without the new
+    inputs, `suggestMultipliers` gives the same numbers and working as 1.0.1 (plus the two
+    new fields), and no quote total changes. The fingerprint includes the version, so a
+    draft saved under 1.0.1 is saved again (and so fingerprinted again) as soon as the
+    maker opens it in the quote builder, before it can be sent.
 - **1.0.1** (2026-12-05)
   - Suggestions leave out a job that quoted a stage but logged no time on it, instead of
     counting it as a ratio of 0; new field `skippedJobIds` on each suggestion and each

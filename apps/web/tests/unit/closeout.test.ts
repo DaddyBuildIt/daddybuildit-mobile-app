@@ -102,11 +102,11 @@ describe("is the job on track", () => {
 describe("suggestion words", () => {
   it("says it plainly", () => {
     expect(suggestionSentence("Milling", 1.3, 4)).toBe(
-      "Milling took 1.3 times what you quoted, over 4 closed jobs.",
+      "Milling took 1.3 times your own estimate, over 4 closed jobs.",
     );
     expect(suggestionSentence("Finish", 0.8, 1)).toContain("0.8 times");
     expect(suggestionSentence("Finish", 1, 3)).toBe(
-      "Finish took about what you quoted, over 3 closed jobs.",
+      "Finish took about your own estimate, over 3 closed jobs.",
     );
     expect(suggestionSentence("Milling", 3, 3, true)).toContain("held to a sensible limit");
   });

@@ -2,7 +2,7 @@
 export { ENGINE_VERSION, type WorkingStep, type Working } from "./working";
 export { EngineError, isEngineError, type EngineErrorCode } from "./errors";
 export { MAX_INPUT_CENTS, QUANTITY_PLACES, PERCENT_PLACES } from "./numbers";
-export { formatCents, parseMoneyToCents, sumCents } from "./money";
+export { formatCents, parseMoneyToCents, sumCents, changeInCents } from "./money";
 export {
   UNITS,
   UNIT_KEYS,
@@ -54,6 +54,13 @@ export {
   type StageWithTooFewJobs,
   type Multipliers,
 } from "./suggest";
+export {
+  rawEstimate,
+  type EstimateInput,
+  type EstimateLine,
+  type EstimateResult,
+  type EstimateSource,
+} from "./estimate";
 export { computeJobCheck, type JobCheckInput, type JobCheckResult } from "./job-check";
 export {
   marginFromMarkup,

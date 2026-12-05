@@ -88,3 +88,15 @@ export function sumCents(values: number[]): number {
   }
   return Number(total);
 }
+
+/**
+ * How much a price moved: after - before, in whole cents (below zero when it went down).
+ * Both are checked like any other money input. For a change to a job: the total the
+ * customer approved before, and the new one (engine 1.1.0).
+ */
+export function changeInCents(beforeCents: number, afterCents: number): number {
+  const before = readCents(beforeCents, "beforeCents");
+  const after = readCents(afterCents, "afterCents");
+  const diff = Number(after - before);
+  return diff === 0 ? 0 : diff;
+}

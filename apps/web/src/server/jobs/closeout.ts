@@ -5,7 +5,7 @@ import type { CloseoutSnapshot, CloseoutView } from "@/lib/closeout";
 import { ApiError } from "@/server/api";
 import { recordEvent } from "@/server/events";
 import { offerSuggestions } from "@/server/suggestions";
-import { loadWorkNumbers, readCloseout } from "./progress";
+import { estimateOf, loadWorkNumbers, readCloseout } from "./progress";
 import { jobNotFound, lockJob } from "./store";
 
 /**
@@ -59,10 +59,20 @@ export async function closeOutJob(
   }
 
   const numbers = await loadWorkNumbers(tx, shopId, jobId, job.quoteVersionId);
+  // The maker's own estimate on the version the job closes on, frozen with the rest, so what
+  // the job teaches never shifts later. With an input that cannot be read, the quoted minutes.
+  const version = await tx.query<{ engine_input: unknown }>(
+    "select engine_input from app.quote_versions where id = $1 and org_id = $2",
+    [job.quoteVersionId, shopId],
+  );
+  const quotedByStage = Object.fromEntries(
+    numbers.closeout.stages.map((s) => [s.stage, s.quotedMinutes]),
+  );
   const snapshot: CloseoutSnapshot = {
-    v: 1,
+    v: 2,
     ...numbers,
     kind: kindId && kind.rows[0]?.name ? { id: kindId, name: kind.rows[0].name } : null,
+    rawMinutesByStage: estimateOf(version.rows[0]?.engine_input) ?? quotedByStage,
   };
   // The column cannot be empty. With no time logged it holds 0 and the snapshot keeps the truth (null).
   const perHour = numbers.closeout.profitPerHourCents ?? 0;

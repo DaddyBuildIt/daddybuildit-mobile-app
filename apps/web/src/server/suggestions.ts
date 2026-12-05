@@ -14,6 +14,7 @@ import {
 import { ApiError } from "@/server/api";
 import { recordEvent } from "@/server/events";
 import { notFound } from "@/server/ids";
+import { estimateOf } from "@/server/jobs/progress";
 
 /**
  * Suggestions: what closed jobs of one kind of work taught the shop.
@@ -24,11 +25,17 @@ import { notFound } from "@/server/ids";
  * never changes a price or a quote by itself: a multiplier is only ever used
  * when the maker presses "Use what your past jobs taught you" on a quote.
  *
+ * What a job teaches is judged against the maker's own estimate: the time they
+ * put down before any lesson was applied (`rawMinutesByStage` in the close-out,
+ * or worked out from the job's frozen version for close-outs made before it was
+ * stored). Judged against the quoted time instead, a lesson in use would make
+ * later jobs look on time and the app would offer to take the lesson away.
+ *
  * The rules for what is offered (the same ones are in README and DECISIONS):
  * 1. After every close-out, the engine runs over the shop's closed jobs of that
  *    kind of work, and only those. A quote with no kind of work gets none.
- * 2. No offer when the number is the one already in use for that stage (no
- *    multiplier in use counts as 1).
+ * 2. No offer when the number is close to the one already in use for that stage
+ *    (no multiplier in use counts as 1): the engine's `worthOffering`, within 5%.
  * 3. No offer for a number the maker already decided on for that stage: a
  *    dismissed, accepted or edited suggestion with the same number. The offer
  *    comes back only when more jobs move the number.
@@ -49,15 +56,22 @@ interface ClosedJob {
   id: string;
   title: string;
   stages: Stages;
+  /** The maker's own estimate by stage, before any lesson; null when it cannot be read. */
+  raw: StageMinutes | null;
 }
 
-/** The shop's closed jobs of one kind of work, read from their frozen close-outs. */
+/**
+ * The shop's closed jobs of one kind of work, read from their frozen close-outs. The
+ * maker's own estimate comes from the close-out (version 2), or for an older close-out
+ * from the version the job closed on, which can no longer change.
+ */
 async function closedJobsOfKind(tx: Db, shopId: string, kindId: string): Promise<ClosedJob[]> {
-  const r = await tx.query<{ id: string; title: string; snapshot: unknown }>(
-    `select j.id, q.title, c.snapshot
+  const r = await tx.query<{ id: string; title: string; snapshot: unknown; engine_input: unknown }>(
+    `select j.id, q.title, c.snapshot, v.engine_input
        from app.jobs j
        join app.quotes q on q.org_id = j.org_id and q.id = j.quote_id
        join app.closeouts c on c.org_id = j.org_id and c.job_id = j.id
+       join app.quote_versions v on v.org_id = j.org_id and v.id = j.quote_version_id
       where j.org_id = $1 and q.job_type_id = $2 and j.status = 'closed'
       order by c.closed_at, j.id`,
     [shopId, kindId],
@@ -66,7 +80,13 @@ async function closedJobsOfKind(tx: Db, shopId: string, kindId: string): Promise
   for (const row of r.rows) {
     const snapshot = readSnapshot(row.snapshot);
     // A close-out written in some other form cannot be judged, so it is left out.
-    if (snapshot) out.push({ id: row.id, title: row.title, stages: snapshot.closeout.stages });
+    if (!snapshot) continue;
+    out.push({
+      id: row.id,
+      title: row.title,
+      stages: snapshot.closeout.stages,
+      raw: snapshot.rawMinutesByStage ?? estimateOf(row.engine_input),
+    });
   }
   return out;
 }
@@ -77,14 +97,42 @@ function minutesBy(stages: Stages, which: "quotedMinutes" | "actualMinutes"): St
   return out;
 }
 
-function judge(jobs: ClosedJob[]) {
+/** The engine's judgement over closed jobs, against the multipliers in use for the kind. */
+function judge(jobs: ClosedJob[], inUse: Record<string, number> = {}) {
   return suggestMultipliers(
     jobs.map((j) => ({
       id: j.id,
       quotedMinutesByStage: minutesBy(j.stages, "quotedMinutes"),
       actualMinutesByStage: minutesBy(j.stages, "actualMinutes"),
+      ...(j.raw ? { rawMinutesByStage: j.raw } : {}),
     })),
+    { inUse: usableMultipliers(inUse) },
   );
+}
+
+/** The kind's multipliers as the engine takes them: numbers above 0, 3 places at most. */
+function usableMultipliers(map: Record<string, number>): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [stage, value] of Object.entries(map)) {
+    if (
+      typeof value === "number" &&
+      value > 0 &&
+      value <= 1000 &&
+      /^\d+(\.\d{1,3})?$/.test(String(value))
+    ) {
+      out[stage] = value;
+    }
+  }
+  return out;
+}
+
+/** Each job's actual over its own estimate, by stage, as the engine worked it out. */
+function ratiosByStage(result: ReturnType<typeof judge>): Map<string, Map<string, number>> {
+  const out = new Map<string, Map<string, number>>();
+  for (const s of result.suggestions) {
+    out.set(s.stage, new Map(s.jobIds.map((id, i) => [id, s.ratios[i]!])));
+  }
+  return out;
 }
 
 interface SuggestionRow {
@@ -136,7 +184,7 @@ export async function offerSuggestions(
   const inUse = locked.rows[0].stage_multipliers;
 
   const jobs = await closedJobsOfKind(tx, shopId, kindId);
-  const result = judge(jobs);
+  const result = judge(jobs, inUse);
   const existing = await tx.query<{
     id: string;
     stage: string;
@@ -152,8 +200,7 @@ export async function offerSuggestions(
   let offered = 0;
   let kept = 0;
   for (const s of result.suggestions) {
-    const current = typeof inUse[s.stage] === "number" ? inUse[s.stage]! : 1;
-    if (s.multiplier === current) continue; // rule 2
+    if (!s.worthOffering) continue; // rule 2
     const rows = existing.rows.filter((r) => r.stage === s.stage);
     if (rows.some((r) => r.status !== "offered" && r.multiplier === s.multiplier)) continue; // rule 3
     const newest = rows[rows.length - 1];
@@ -193,13 +240,18 @@ async function viewsOf(
   inUseByKind: Map<string, Record<string, number>>,
 ): Promise<SuggestionView[]> {
   if (rows.length === 0) return [];
+  // Each job's ratio as the engine judges it now: actual over the maker's own estimate.
+  const ratios = new Map<string, Map<string, Map<string, number>>>();
+  for (const kindId of new Set(rows.map((r) => r.job_type_id))) {
+    const jobs = await closedJobsOfKind(tx, shopId, kindId);
+    ratios.set(kindId, ratiosByStage(judge(jobs, inUseByKind.get(kindId) ?? {})));
+  }
   const links = await tx.query<{
     suggestion_id: string;
     job_id: string;
     title: string;
-    snapshot: unknown;
   }>(
-    `select sj.suggestion_id, sj.job_id, q.title, c.snapshot
+    `select sj.suggestion_id, sj.job_id, q.title
        from app.suggestion_jobs sj
        join app.jobs j on j.org_id = sj.org_id and j.id = sj.job_id
        join app.quotes q on q.org_id = j.org_id and q.id = j.quote_id
@@ -211,10 +263,11 @@ async function viewsOf(
   return rows.map((row) => {
     const jobs: SuggestionJob[] = links.rows
       .filter((l) => l.suggestion_id === row.id)
-      .map((l) => {
-        const gap = readSnapshot(l.snapshot)?.closeout.stages.find((s) => s.stage === row.stage);
-        return { id: l.job_id, title: l.title, ratio: gap?.ratio ?? null };
-      });
+      .map((l) => ({
+        id: l.job_id,
+        title: l.title,
+        ratio: ratios.get(row.job_type_id)?.get(row.stage)?.get(l.job_id) ?? null,
+      }));
     const inUse = inUseByKind.get(row.job_type_id)?.[row.stage];
     return {
       id: row.id,

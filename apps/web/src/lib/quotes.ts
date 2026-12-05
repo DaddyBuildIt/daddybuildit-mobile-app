@@ -1,12 +1,21 @@
 import type { QuoteInput, QuoteResult } from "@benchbook/engine";
 
 /**
- * The engine input as a draft keeps it: the engine reads every field but one. `lessonsApplied`
+ * The engine input as a draft keeps it: the engine reads every field but two. `lessonsApplied`
  * says which labour lines (by line id) already had "what your past jobs taught you" applied,
  * and with what multiplier, so the same lessons can never be applied to the same line twice,
- * not even after saving and reopening. The engine ignores it and it is not in the fingerprint.
+ * not even after saving and reopening. `rawMinutes` keeps what the maker typed on those lines
+ * before the lesson. `computeQuote` ignores both and neither is in the fingerprint; the
+ * engine's `rawEstimate` reads them.
  */
-export type StoredQuoteInput = QuoteInput & { lessonsApplied?: Record<string, number> };
+export type StoredQuoteInput = QuoteInput & {
+  lessonsApplied?: Record<string, number>;
+  /**
+   * Labour line id to the minutes the maker typed before the lesson was applied (only lines
+   * in `lessonsApplied`). Kept so suggestions are judged against the maker's own estimate.
+   */
+  rawMinutes?: Record<string, number>;
+};
 
 /**
  * Quotes: the shapes the API sends, the limits and the plain wording shared

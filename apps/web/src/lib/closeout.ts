@@ -1,4 +1,9 @@
-import { formatCents, type CloseoutResult, type JobCheckResult } from "@benchbook/engine";
+import {
+  formatCents,
+  type CloseoutResult,
+  type JobCheckResult,
+  type StageMinutes,
+} from "@benchbook/engine";
 import { formatMinutes } from "./quotes";
 
 /**
@@ -26,11 +31,20 @@ export interface JobNumbers {
   check: JobCheckResult | null;
 }
 
-/** What is stored in `closeouts.snapshot`. Frozen: a closed job is read from this, never recomputed. */
+/**
+ * What is stored in `closeouts.snapshot`. Frozen: a closed job is read from this, never
+ * recomputed. Version 2 (from engine 1.1.0) adds the maker's own estimate by stage; a
+ * version 1 snapshot has none, and suggestions work it out from the job's frozen version.
+ */
 export interface CloseoutSnapshot extends JobNumbers {
-  v: 1;
+  v: 1 | 2;
   /** The kind of work, as named when the job was closed. */
   kind: { id: string; name: string } | null;
+  /**
+   * The maker's own estimate by stage on the version the job closed on, before any lesson
+   * from past jobs was applied (the engine's `rawEstimate`). Version 2 only.
+   */
+  rawMinutesByStage?: StageMinutes;
 }
 
 /** A close-out as the API sends it. `snapshot` is null only for a row written in some other form. */
@@ -49,7 +63,12 @@ export interface CloseoutView {
 /** Reads a stored snapshot. Anything that does not have the shape gives null, never a guess. */
 export function readSnapshot(value: unknown): CloseoutSnapshot | null {
   const s = value as Partial<CloseoutSnapshot> | null;
-  if (!s || typeof s !== "object" || s.v !== 1) return null;
+  if (!s || typeof s !== "object" || (s.v !== 1 && s.v !== 2)) return null;
+  if (s.v === 2) {
+    const raw = s.rawMinutesByStage as unknown;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+    for (const value of Object.values(raw)) if (typeof value !== "number") return null;
+  }
   const c = s.closeout as Partial<CloseoutResult> | undefined;
   if (!c || !Array.isArray(c.stages) || !Array.isArray(c.working)) return null;
   for (const key of [
@@ -150,7 +169,10 @@ export type SuggestionStatus = "offered" | "accepted" | "edited" | "dismissed";
 export interface SuggestionJob {
   id: string;
   title: string;
-  /** Actual over quoted minutes for the stage, 3 places, from the job's own close-out. */
+  /**
+   * Actual over the maker's own estimate for the stage (the time put down before any lesson),
+   * 3 places, as the engine judged it. Null when the job was not counted for the stage.
+   */
   ratio: number | null;
 }
 
@@ -191,7 +213,11 @@ export interface KindLessons {
   multipliers: { stage: string; multiplier: number }[];
 }
 
-/** "Milling took 1.3 times what you quoted, over 4 closed jobs." */
+/**
+ * "Milling took 1.3 times your own estimate, over 4 closed jobs." Your own estimate is the
+ * time you put down before any lesson from past jobs was applied, so the number is what to
+ * multiply your own estimate by, whatever multiplier is in use now.
+ */
 export function suggestionSentence(
   stage: string,
   multiplier: number,
@@ -201,8 +227,8 @@ export function suggestionSentence(
   const jobs = jobCount === 1 ? "1 closed job" : `${jobCount} closed jobs`;
   const base =
     multiplier === 1
-      ? `${stage} took about what you quoted, over ${jobs}.`
-      : `${stage} took ${multiplierText(multiplier)} times what you quoted, over ${jobs}.`;
+      ? `${stage} took about your own estimate, over ${jobs}.`
+      : `${stage} took ${multiplierText(multiplier)} times your own estimate, over ${jobs}.`;
   return clamped ? `${base} The number is held to a sensible limit.` : base;
 }
 

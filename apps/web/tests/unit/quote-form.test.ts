@@ -125,6 +125,7 @@ const worked = (patch: Partial<DraftForm> = {}): DraftForm => ({
   finalRounding: "none",
   lines: [{ key: "k1", description: "A walnut table", quantity: "1", unit: "table" }],
   lessonsApplied: {},
+  rawMinutes: {},
   ...patch,
 });
 
@@ -271,5 +272,28 @@ describe("use what your past jobs taught you", () => {
     const form = worked({ lessonsApplied: { l2: 1.2, gone: 3 } });
     expect(appliedOnQuote(form)).toEqual({ l2: 1.2 });
     expect(readDraft(form, 7104).payload?.lessonsApplied).toEqual({ l2: 1.2 });
+  });
+
+  it("keeps what the maker typed before the lesson, exactly, for each line it adjusted", () => {
+    // 97 minutes x 1.65 = 160.05, which rounds to 160: the 97 is kept, never 160 / 1.65.
+    const typed = [{ id: "l9", stage: "Finish", minutes: 97 }, ...labour];
+    const first = applyLessons(typed, { Finish: 1.65, Milling: 1.2 });
+    expect(first.labour.map((l) => l.minutes)).toEqual([160, 60, 360, 165]);
+    expect(first.raw).toEqual({ l9: 97, l2: 300, l3: 100 });
+    // Pressing again changes nothing, the typed minutes included.
+    const again = applyLessons(first.labour, { Finish: 1.65 }, first.applied, first.raw);
+    expect(again.raw).toEqual(first.raw);
+    // A line added later keeps its own typed minutes beside the earlier ones.
+    const more = [...first.labour, { id: "l4", stage: "Milling", minutes: 30 }];
+    const next = applyLessons(more, { Milling: 1.2 }, first.applied, first.raw);
+    expect(next.raw).toEqual({ ...first.raw, l4: 30 });
+  });
+
+  it("sends the typed minutes with the draft only for lines that still carry their lesson", () => {
+    const form = worked({
+      lessonsApplied: { l2: 1.2, gone: 3 },
+      rawMinutes: { l2: 125, gone: 10, l1: 60 },
+    });
+    expect(readDraft(form, 7104).payload?.rawMinutes).toEqual({ l2: 125 });
   });
 });

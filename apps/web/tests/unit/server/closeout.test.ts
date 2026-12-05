@@ -288,7 +288,7 @@ describe("closing a job out", () => {
       priceCents: 61520,
       actualCostCents: 32_000,
       profitPerHourCents: 9322,
-      engineVersion: "1.0.1",
+      engineVersion: "1.1.0",
     });
     // The same numbers the live review showed.
     expect(body.closeout.snapshot.closeout).toEqual(live.progress.closeout);
@@ -316,7 +316,7 @@ describe("closing a job out", () => {
     );
     expect(jobId).toBeTruthy();
     const props = ev.rows[0]!.props;
-    expect(props).toMatchObject({ price_cents: 61520, has_kind: false, engine_version: "1.0.1" });
+    expect(props).toMatchObject({ price_cents: 61520, has_kind: false, engine_version: "1.1.0" });
     for (const v of Object.values(props)) {
       expect(["number", "boolean", "string"].includes(typeof v) || v === null).toBe(true);
     }
@@ -617,7 +617,7 @@ describe("what a closed job taught", () => {
       "select engine_version, status from app.suggestions where id = $1",
       [offers[0].id],
     );
-    expect(stored.rows[0]).toEqual({ engine_version: "1.0.1", status: "offered" });
+    expect(stored.rows[0]).toEqual({ engine_version: "1.1.0", status: "offered" });
   });
 
   it("decides: accept writes the multiplier, a repeat changes nothing, another answer is refused", async () => {
@@ -981,5 +981,159 @@ describe("the quote builder's lessons are used once", () => {
     const plain = await fp();
     expect((await save(id, draftWith({ lessonsApplied: { l2: 1.2 } }))).status).toBe(200);
     expect(await fp()).toBe(plain);
+  });
+});
+
+describe("suggestions that hold: judged against the maker's own estimate", () => {
+  /** The maker types 150 minutes of milling; with a lesson, the quote holds 150 x lesson. */
+  const lessoned = (lesson: number, quoted: number) => ({
+    labour: [
+      { id: "l1", stage: "Design", minutes: 60 },
+      { id: "l2", stage: "Milling", minutes: quoted },
+    ],
+    lessonsApplied: { l2: lesson },
+    rawMinutes: { l2: 150 },
+  });
+
+  async function closedWith(
+    kindId: string,
+    title: string,
+    milling: number,
+    patch: Record<string, unknown> = {},
+  ) {
+    // Many quotes in one test: a fresh limiter for each, as each test gets one.
+    setRateLimiterForTests(new MemoryRateLimiter());
+    const { jobId } = await aJob(a, title, { jobTypeId: kindId, ...patch });
+    await logTime(a, jobId, "Design", 60);
+    await logTime(a, jobId, "Milling", milling);
+    await markDone(a, jobId);
+    const res = await closeOut(a, jobId);
+    expect(res.status).toBe(201);
+    return { jobId, body: await json(res) };
+  }
+
+  it("offers 1.6, keeps it while jobs match it, never offers to remove it, and offers 1.3 when the work speeds up", async () => {
+    const kindId = await kindWith("Hutch", ["Design", "Milling"]);
+
+    // 1. Three jobs quoted with no lesson: 150 minutes typed, 240 taken (1.6 times).
+    let last;
+    for (const n of ["One", "Two", "Three"]) last = await closedWith(kindId, `Hutch ${n}`, 240);
+    expect(last!.body.lessons.offers).toHaveLength(1);
+    const offer = last!.body.lessons.offers[0];
+    expect(offer).toMatchObject({ stage: "Milling", multiplier: 1.6, inUse: null });
+    expect(offer.jobs.map((j: { ratio: number }) => j.ratio)).toEqual([1.6, 1.6, 1.6]);
+    // Design took what was estimated: within 5% of no multiplier, so nothing is offered for it.
+    expect(last!.body.lessons.offers.map((o: { stage: string }) => o.stage)).toEqual(["Milling"]);
+
+    // 2. The maker accepts: the number is written as it is.
+    expect((await decide(a, offer.id, { action: "accept" })).status).toBe(200);
+    expect(await multipliersOf(kindId)).toEqual({ Milling: 1.6 });
+
+    // 3. Three more jobs quoted with the lesson (150 x 1.6 = 240), taking about what was quoted.
+    for (const [n, milling] of [
+      ["Four", 236],
+      ["Five", 245],
+      ["Six", 240],
+    ] as const) {
+      const closed = await closedWith(kindId, `Hutch ${n}`, milling, lessoned(1.6, 240));
+      expect(closed.body.lessons.offers, n).toEqual([]);
+      expect(closed.body.lessons.multipliers).toEqual([{ stage: "Milling", multiplier: 1.6 }]);
+      // The close-out keeps the maker's own estimate, exactly as typed.
+      expect(closed.body.closeout.snapshot.v).toBe(2);
+      expect(closed.body.closeout.snapshot.rawMinutesByStage).toEqual({ Design: 60, Milling: 150 });
+      expect(closed.body.closeout.snapshot.closeout.stages[1]).toMatchObject({
+        stage: "Milling",
+        quotedMinutes: 240,
+      });
+    }
+    // Nothing was offered and nothing offers to take the lesson away.
+    expect(await count("app.suggestions where job_type_id = $1", [kindId])).toBe(1);
+    const listed = await json(await call(listSuggestions, "/api/v1/suggestions", { token: a }));
+    const hutch = listed.kinds.find((k: { kind: { id: string } }) => k.kind.id === kindId);
+    expect(hutch.offers).toEqual([]);
+    expect(hutch.multipliers).toEqual([{ stage: "Milling", multiplier: 1.6 }]);
+
+    // 4. The shop gets faster: seven jobs quoted with the lesson take 195 minutes (1.3 x 150).
+    let faster;
+    for (const n of ["A", "B", "C", "D", "E", "F", "G"]) {
+      faster = await closedWith(kindId, `Hutch fast ${n}`, 195, lessoned(1.6, 240));
+    }
+    // 13 jobs: seven at 1.3, then 1.573, 1.6, 1.6, 1.6, 1.6, 1.633. The middle one is 1.3.
+    const moved = faster!.body.lessons.offers;
+    expect(moved).toHaveLength(1);
+    expect(moved[0]).toMatchObject({ stage: "Milling", multiplier: 1.3, inUse: 1.6 });
+    expect(moved[0].jobs).toHaveLength(13);
+    // Accepting writes 1.3 as it is: never 1.6 x 1.3.
+    expect((await decide(a, moved[0].id, { action: "accept" })).status).toBe(200);
+    expect(await multipliersOf(kindId)).toEqual({ Milling: 1.3 });
+  });
+
+  it("reads a close-out made before the estimate was stored, working the estimate back from the frozen quote", async () => {
+    const kindId = await kindWith("Settle", ["Design", "Milling"]);
+    // Quotes saved before the typed time was kept: the mark, but no rawMinutes. 240 / 1.6 = 150.
+    const older = {
+      labour: [
+        { id: "l1", stage: "Design", minutes: 60 },
+        { id: "l2", stage: "Milling", minutes: 240 },
+      ],
+      lessonsApplied: { l2: 1.6 },
+    };
+    const jobs = [];
+    for (const n of ["One", "Two", "Three"]) {
+      jobs.push((await closedWith(kindId, `Settle ${n}`, 240, older)).jobId);
+    }
+    // Make the close-outs look like version 1 ones, which had no estimate.
+    await db.query(
+      `update app.closeouts set snapshot = (snapshot - 'rawMinutesByStage') || '{"v": 1}'::jsonb
+        where job_id = any($1::uuid[])`,
+      [jobs],
+    );
+    expect(
+      await count(
+        "app.closeouts where job_id = any($1::uuid[]) and snapshot ? 'rawMinutesByStage'",
+        [jobs],
+      ),
+    ).toBe(0);
+    // 240 taken over 150 estimated is 1.6 on every job; judged on the quoted 240 it would be 1.
+    const listed = await json(await call(listSuggestions, "/api/v1/suggestions", { token: a }));
+    const settle = listed.kinds.find((k: { kind: { id: string } }) => k.kind.id === kindId);
+    expect(settle.offers).toHaveLength(1);
+    expect(settle.offers[0].multiplier).toBe(1.6);
+    expect(settle.offers[0].jobs.map((j: { ratio: number }) => j.ratio)).toEqual([1.6, 1.6, 1.6]);
+    // A closed job still reads its old close-out.
+    const closedOne = await detail(a, jobs[0]!);
+    expect(closedOne.closeout.snapshot.v).toBe(1);
+  });
+
+  it("keeps the typed time with the draft only for lines that carry a lesson, and refuses bad ones", async () => {
+    const made = await call(addQuote, "/api/v1/quotes", { token: a, body: { title: "Typed" } });
+    const id = (await json(made)).quote.id as string;
+    const body = worked("Typed", {
+      labour: [
+        { id: "l1", stage: "Design", minutes: 60 },
+        { id: "l2", stage: "Milling", minutes: 180 },
+      ],
+      lessonsApplied: { l2: 1.2 },
+      rawMinutes: { l2: 150, l1: 60, gone: 5 },
+    });
+    const put = (b: unknown) =>
+      call(putDraft, `/api/v1/quotes/${id}/draft`, {
+        method: "PUT",
+        token: a,
+        params: ctx(id),
+        body: b,
+      });
+    let res = await put(body);
+    expect(res.status).toBe(409);
+    res = await put({ ...body, expectedPriceCents: (await json(res)).current.priceCents });
+    expect(res.status).toBe(200);
+    const quote = (
+      await json(await call(getQuote, `/api/v1/quotes/${id}`, { token: a, params: ctx(id) }))
+    ).quote;
+    expect(quote.version.input.rawMinutes).toEqual({ l2: 150 });
+    for (const rawMinutes of [{ l2: "150" }, { l2: -1 }, { l2: 1.5 }, [150]]) {
+      const bad = await put({ ...body, rawMinutes });
+      expect(bad.status, JSON.stringify(rawMinutes)).toBe(400);
+    }
   });
 });

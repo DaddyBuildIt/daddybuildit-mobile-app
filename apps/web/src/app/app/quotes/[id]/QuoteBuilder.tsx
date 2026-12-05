@@ -1,6 +1,12 @@
 "use client";
 
-import { formatCents, markupFromMargin, unitLabel, type FinalRounding } from "@benchbook/engine";
+import {
+  ENGINE_VERSION,
+  formatCents,
+  markupFromMargin,
+  unitLabel,
+  type FinalRounding,
+} from "@benchbook/engine";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -99,9 +105,12 @@ export function QuoteBuilder({
       ? `Your shop rate changed since you last worked on this quote, so the price is now ${formatCents(first.result.priceCents)}. It was ${formatCents(was)}.`
       : undefined;
   });
-  const startDirty = useRef(notice !== undefined);
+  // A draft priced by an older engine is saved again at once, so its fingerprint carries the
+  // engine that will check it when it is sent.
+  const [olderEngine] = useState(() => detail.version.engineVersion !== ENGINE_VERSION);
+  const startDirty = useRef(notice !== undefined || olderEngine);
   const [save, setSave] = useState<Save>(
-    notice !== undefined ? { kind: "saving" } : { kind: "saved" },
+    notice !== undefined || olderEngine ? { kind: "saving" } : { kind: "saved" },
   );
 
   /** Every change to the form goes through here, so the status says "Saving" at once. */
@@ -229,11 +238,11 @@ export function QuoteBuilder({
   const canApplyLessons = Object.keys(lessons).length > 0;
   function useLessons() {
     if (!canApplyLessons) return;
-    const applied = applyLessons(form.labour, lessons, form.lessonsApplied);
+    const applied = applyLessons(form.labour, lessons, form.lessonsApplied, form.rawMinutes);
     // The update reads the newest form, so a second press that sneaks in finds the lessons used.
     setForm((f) => {
-      const again = applyLessons(f.labour, lessons, f.lessonsApplied);
-      return { ...f, labour: again.labour, lessonsApplied: again.applied };
+      const again = applyLessons(f.labour, lessons, f.lessonsApplied, f.rawMinutes);
+      return { ...f, labour: again.labour, lessonsApplied: again.applied, rawMinutes: again.raw };
     });
     setLessonsDone(applied.changes);
     setEpoch((n) => n + 1);

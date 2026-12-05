@@ -255,7 +255,7 @@ describe("(d) walnut dining table quote", () => {
     expect(r.depositCents).toBe(239000);
     expect(r.balanceCents).toBe(239000);
     expect(r.labourMinutes).toBe(1688);
-    expect(r.engineVersion).toBe("1.0.1");
+    expect(r.engineVersion).toBe("1.1.0");
   });
   test("labour by stage keeps the shop order", () => {
     expect(r.labourByStage.map((s) => [s.stage, s.minutes, s.totalCents])).toEqual([
@@ -456,6 +456,9 @@ describe("(f) suggestions from four closed jobs", () => {
         jobIds: ["A", "B", "C", "D"],
         ratios: [1.25, 1.1, 1.1, 1.5],
         skippedJobIds: [],
+
+        inUse: 1,
+        worthOffering: true,
       },
       {
         stage: "joinery",
@@ -465,6 +468,9 @@ describe("(f) suggestions from four closed jobs", () => {
         jobIds: ["A", "B", "C", "D"],
         ratios: [1.3, 1.4, 1.25, 1.3],
         skippedJobIds: [],
+
+        inUse: 1,
+        worthOffering: true,
       },
       {
         stage: "finish",
@@ -474,6 +480,9 @@ describe("(f) suggestions from four closed jobs", () => {
         jobIds: ["A", "B", "C", "D"],
         ratios: [1.111, 4, 4.167, 4.5],
         skippedJobIds: [],
+
+        inUse: 1,
+        worthOffering: true,
       },
     ]);
   });
