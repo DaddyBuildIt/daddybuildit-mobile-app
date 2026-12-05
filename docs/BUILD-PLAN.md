@@ -59,13 +59,17 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - A wrong sign-in code says how many tries are left only when a live code
   exists, which reveals that a code was asked for in the last 10 minutes.
 - The browser tests run in Chromium only. An iPhone (WebKit) run is still owed.
-- A customer who approves at the same moment the maker starts a new version
-  can leave the quote approved with a draft version 2 beside it. Links are
-  turned off when a new version starts, which covers all but that instant;
-  the database's approve function should also check for a newer version.
-- The customer's page shows times in US Eastern Time, because the customer's
-  copy of a quote does not carry the shop's time zone. Carrying it needs a
-  migration.
+- Done 2026-12-05 (migration 0006): a customer approving at the same moment
+  the maker changes the quote. The database's approve function now takes the
+  same lock on the quote that the maker's changes take, and refuses a version
+  that has been replaced or a quote that is no longer open. Proven with two
+  connections at the same moment on a real Postgres server.
+- Half done 2026-12-05 (migration 0006): the function behind the customer's
+  page now gives the shop's time zone. The page itself still shows US Eastern
+  Time until the web app uses it.
+- Done 2026-12-05 (migration 0006): the waste column holds what the pricing
+  engine allows (0 to 1000 percent). The quote form still stops at 999 until
+  the web app is changed to match.
 - The customer's link has its token in the web address, so the host's request
   logs will hold it. When hosting is chosen, keep `/q/` paths out of logs or
   treat those logs as private.

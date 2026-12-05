@@ -11,7 +11,16 @@ import {
   type DbConnection,
   type DemoSeed,
 } from "../src/index";
-import { appTables, freshDb, one, REAL_SERVER_URL, realDatabaseUrl } from "./helpers";
+import {
+  appTables,
+  count,
+  freshDb,
+  insertRowSql,
+  newerVersionRow,
+  one,
+  REAL_SERVER_URL,
+  realDatabaseUrl,
+} from "./helpers";
 
 /**
  * What only a real Postgres server can show: the web app's own login (not a
@@ -169,6 +178,129 @@ describe.skipIf(!REAL_SERVER_URL)("on a real Postgres server, with the web app's
     for (const row of after) {
       expect(row).toEqual({ role: login, user_id: null, superuser: "off" });
     }
+  });
+
+  /** Sessions in this database that are waiting for a lock somebody else holds. */
+  const waiting = () =>
+    count(
+      admin,
+      `select count(distinct w.pid) as n from pg_locks w
+        where not w.granted and exists (
+          select 1 from pg_locks h join pg_database d on d.oid = h.database
+           where h.pid = w.pid and d.datname = current_database())`,
+    );
+
+  async function untilSomeoneWaits(): Promise<void> {
+    for (let i = 0; i < 200; i++) {
+      if ((await waiting()) > 0) return;
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    throw new Error("nobody waited for the quote's lock");
+  }
+
+  /** A promise and the function that lets it go. */
+  function gate(): { opened: Promise<void>; open: () => void } {
+    let open = () => {};
+    const opened = new Promise<void>((resolve) => {
+      open = resolve;
+    });
+    return { opened, open };
+  }
+
+  const approveSql = "select * from app.approve_public_quote($1, $2, $3, $4::inet, $5)";
+  const approveArgs = (token: string, fingerprint: string) => [
+    sha256Hex(token),
+    fingerprint,
+    "Morgan Placeholder",
+    "198.51.100.7",
+    "Mozilla/5.0 (test phone)",
+  ];
+
+  it("an approval waits for the shop's change to the same quote, then refuses the replaced version", async () => {
+    const { token, fingerprint, quoteId, versionId } = seed.shopB.sent;
+    const newer = await newerVersionRow(admin, versionId);
+    const locked = gate();
+    const go = gate();
+
+    // The shop: takes the quote's lock, then starts a new version.
+    const shop = withUser(web, seed.shopB.ownerId, async (tx) => {
+      await tx.query("select status from app.quotes where id = $1 for update", [quoteId]);
+      locked.open();
+      await go.opened;
+      await tx.query(insertRowSql("quote_versions"), [JSON.stringify(newer)]);
+    });
+    await locked.opened;
+
+    // The customer, at the same moment, on another connection.
+    let settled = false;
+    const customer = withPublic(web, (tx) =>
+      one<{ status: string }>(tx, approveSql, approveArgs(token, fingerprint)),
+    ).finally(() => {
+      settled = true;
+    });
+    await untilSomeoneWaits();
+    expect(settled).toBe(false);
+
+    go.open();
+    await shop;
+    expect((await customer).status).toBe("not_found");
+    expect(await waiting()).toBe(0);
+
+    const after = await withUser(web, seed.shopB.ownerId, async (tx) => ({
+      status: (
+        await one<{ status: string }>(tx, "select status from app.quotes where id = $1", [quoteId])
+      ).status,
+      approvals: await count(
+        tx,
+        "select count(*) as n from app.approvals where quote_version_id = $1",
+        [versionId],
+      ),
+    }));
+    expect(after).toEqual({ status: "sent", approvals: 0 });
+
+    // Put the quote back as it was for the next test.
+    await withUser(web, seed.shopB.ownerId, (tx) =>
+      tx.query("delete from app.quote_versions where id = $1", [newer.id]),
+    );
+  });
+
+  it("the shop's change waits for an approval in flight, then sees the quote approved", async () => {
+    const { token, fingerprint, quoteId, versionId } = seed.shopB.sent;
+    const approved = gate();
+    const go = gate();
+
+    // The customer: approves, and the request has not finished yet.
+    const customer = withPublic(web, async (tx) => {
+      const result = await one<{ status: string }>(tx, approveSql, approveArgs(token, fingerprint));
+      approved.open();
+      await go.opened;
+      return result;
+    });
+    await approved.opened;
+
+    // The shop, at the same moment: the first thing every change does.
+    let settled = false;
+    const shop = withUser(web, seed.shopB.ownerId, (tx) =>
+      one<{ status: string }>(tx, "select status from app.quotes where id = $1 for update", [
+        quoteId,
+      ]),
+    ).finally(() => {
+      settled = true;
+    });
+    await untilSomeoneWaits();
+    expect(settled).toBe(false);
+
+    go.open();
+    expect((await customer).status).toBe("approved");
+    // Having waited, the shop sees the approval and can refuse to change the quote.
+    expect((await shop).status).toBe("approved");
+    expect(
+      await withUser(web, seed.shopB.ownerId, (tx) =>
+        count(tx, "select count(*) as n from app.approvals where quote_version_id = $1", [
+          versionId,
+        ]),
+      ),
+    ).toBe(1);
   });
 
   it("a request that throws leaves its connection clean for the next one", async () => {

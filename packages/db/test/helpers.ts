@@ -271,3 +271,19 @@ export async function freshen(
 export function insertRowSql(table: string): string {
   return `insert into app.${table} select * from jsonb_populate_record(null::app.${table}, $1::jsonb)`;
 }
+
+/**
+ * A copy of a quote version as the next, unsent version of the same quote:
+ * what "change this quote" adds. Insert it with insertRowSql("quote_versions").
+ */
+export async function newerVersionRow(tx: Db, versionId: string): Promise<Record<string, unknown>> {
+  const { row } = await one<{ row: Record<string, unknown> }>(
+    tx,
+    "select to_jsonb(v) as row from app.quote_versions v where v.id = $1",
+    [versionId],
+  );
+  const copy = await freshen(tx, "quote_versions", row, new Set(["quote_id"]));
+  copy.version_no = Number(row.version_no) + 1;
+  copy.sent_at = null;
+  return copy;
+}

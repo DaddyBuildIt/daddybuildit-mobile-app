@@ -41,6 +41,7 @@ const SHOWN = [
   "payment_link",
   "quote_title",
   "shop_name",
+  "shop_time_zone",
   "total_cents",
   "version_no",
 ];
@@ -52,6 +53,7 @@ describe("reading a quote by its link", () => {
     const q = r.rows[0] as Record<string, unknown>;
     expect(Object.keys(q).sort()).toEqual(SHOWN);
     expect(q.shop_name).toBe("Birchbrook Demo Joinery");
+    expect(q.shop_time_zone).toBe("America/New_York");
     expect(q.quote_title).toBe("Walnut wall of shelves");
     expect(q.fingerprint).toBe(seed.shopA.sent.fingerprint);
     expect(q.approved_at).toBeNull();
