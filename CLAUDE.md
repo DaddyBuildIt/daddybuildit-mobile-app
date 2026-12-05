@@ -5,16 +5,13 @@ wood shops. The owner is Kylan, who runs Daddy Build It. He reads plain
 language on a phone. He decided on 2026-12-05 to build the app without the
 six-week test first.
 
-## Where this code lives, for now
+## Where this code lives
 
-This is a separate product from the Daddy Build It shop. GitHub refused to let
-the build create a new repository, so the code is parked on an orphan branch
-(`claude/benchbook-app-*`) of the shop's repository. It shares no history and no
-files with the shop.
+This repository, `DaddyBuildIt/daddybuildit-mobile-app` (private), which the
+owner created for it on 2026-12-05. It is a separate product from the Daddy
+Build It shop (`daddybuildit-site`) and shares no code, database or accounts
+with it.
 
-- **Never merge this branch into the shop's `main`, and never open a pull
-  request for it in the shop's repository.** When the owner creates a private
-  `benchbook` repository, this history moves there unchanged.
 - Never read or write the shop's database, Netlify sites, Stripe account or
   secrets from here. This product gets its own of each, later, on the owner's
   word.
@@ -44,9 +41,10 @@ files with the shop.
    loosen a test to get green.
 4. Commit with a clear message. Do not push; the main chat merges, runs every
    check again and pushes.
-5. GitHub Actions minutes are scarce (the shop needs them). Do not add a
-   workflow that runs on `push`. The CI workflow runs on pull requests only,
-   and no pull requests are opened while the code is parked here.
+5. GitHub Actions minutes are scarce (the shop needs them too, and they are
+   shared across the account). Do not add a workflow that runs on `push`. The
+   CI workflow runs on pull requests only and stays lean. Every check is run
+   on this machine before a change is pushed.
 
 ## Writing for the owner
 

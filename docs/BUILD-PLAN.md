@@ -30,5 +30,5 @@ web address, Stripe) needs his yes, because each costs money or an account.
 ## Notes
 
 - Checks run on this machine. GitHub Actions minutes are kept for the shop.
-- Each slice lands as one or more commits on the parked branch, after the main
-  chat has merged it and run every check again.
+- Each slice lands after the main chat has merged it and run every check again
+  on this machine.
