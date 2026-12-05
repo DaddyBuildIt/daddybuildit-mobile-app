@@ -18,7 +18,7 @@ import {
   type DbConnection,
   type DemoSeed,
 } from "../src/index";
-import { REAL_SERVER_URL, realDatabaseUrl, rolledBack } from "./helpers";
+import { dropDatabase, REAL_SERVER_URL, realDatabaseUrl, rolledBack } from "./helpers";
 
 /**
  * A backup that restores. On the throwaway Postgres server named by
@@ -152,7 +152,56 @@ async function exists(database: string): Promise<boolean> {
   }
 }
 
-describe.skipIf(!REAL_SERVER_URL)("a backup of the database restores whole", () => {
+/**
+ * Every table forces row security, on its owner too, so only a login that row
+ * security does not apply to (a superuser, or one with BYPASSRLS) can read
+ * every row for a backup. Asked once, before the tests are listed.
+ */
+async function loginMayBackUp(): Promise<boolean> {
+  const admin = createPgDb(REAL_SERVER_URL as string, { max: 1 });
+  try {
+    const r = await admin.query<{ may: boolean }>(
+      "select rolsuper or rolbypassrls as may from pg_roles where rolname = current_user",
+    );
+    return r.rows[0]?.may === true;
+  } finally {
+    await admin.close();
+  }
+}
+
+const MAY_BACK_UP = REAL_SERVER_URL ? await loginMayBackUp() : false;
+
+describe.skipIf(!REAL_SERVER_URL || MAY_BACK_UP)(
+  "a login that row security applies to cannot take a backup",
+  () => {
+    const database = `bb_restore_no_${randomBytes(6).toString("hex")}`;
+    let workDir: string | undefined;
+    let source: DbConnection | undefined;
+
+    afterAll(async () => {
+      await source?.close().catch(() => {});
+      await dropDatabase(REAL_SERVER_URL as string, database);
+      if (workDir) await rm(workDir, { recursive: true, force: true });
+    });
+
+    it("the backup tool refuses outright, instead of writing a backup with rows missing", async () => {
+      workDir = await mkdtemp(path.join(tmpdir(), "bb-restore-"));
+      await serverDo(`create database ${database}`);
+      source = await onServer(database);
+      await migrate(source);
+      await seedDemo(source);
+      await expect(
+        run(path.join(PG_BIN, "pg_dump"), [
+          "--format=custom",
+          `--file=${path.join(workDir, "backup.dump")}`,
+          `--dbname=${realDatabaseUrl(REAL_SERVER_URL as string, database)}`,
+        ]),
+      ).rejects.toThrow(/row-level security policy/);
+    });
+  },
+);
+
+describe.skipIf(!REAL_SERVER_URL || !MAY_BACK_UP)("a backup of the database restores whole", () => {
   let workDir: string | undefined;
   let source: DbConnection | undefined;
   let copy: DbConnection | undefined;
@@ -210,16 +259,24 @@ describe.skipIf(!REAL_SERVER_URL)("a backup of the database restores whole", () 
     await copy?.close().catch(() => {});
     await source?.close().catch(() => {});
     const problems: string[] = [];
-    for (const sql of [
-      `drop database if exists ${COPY} with (force)`,
-      `drop database if exists ${SOURCE} with (force)`,
-      `drop role if exists ${LOGIN}`,
-    ]) {
+    for (const database of [COPY, SOURCE]) {
       try {
-        await serverDo(sql);
-      } catch (error) {
-        problems.push(`${sql}: ${(error as Error).message}`);
+        // Wait for the closed connections to leave, as the other tests do. Forcing
+        // them off at once reaches a closing socket as an error nobody listens for.
+        await dropDatabase(REAL_SERVER_URL as string, database);
+      } catch {
+        // Something still holds a connection after the wait: force it, so nothing is left behind.
+        try {
+          await serverDo(`drop database if exists ${database} with (force)`);
+        } catch (error) {
+          problems.push(`drop database ${database}: ${(error as Error).message}`);
+        }
       }
+    }
+    try {
+      await serverDo(`drop role if exists ${LOGIN}`);
+    } catch (error) {
+      problems.push(`drop role ${LOGIN}: ${(error as Error).message}`);
     }
     if (workDir) await rm(workDir, { recursive: true, force: true });
     for (const database of [SOURCE, COPY]) {

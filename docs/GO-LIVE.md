@@ -219,6 +219,14 @@ The questions, as the plan lists them:
   the plan, check before paying). Point-in-time recovery is about $100 a month,
   and the plan says to turn it on at 50 paying shops. Whether daily backups are
   included in the $25 plan: not stated in the plan, to be checked.
+- **Found on 2026-12-05:** every table keeps shops apart even from the
+  database's own owner, so the ordinary backup tool (`pg_dump`) refuses to run
+  for a login that this applies to. It stops outright; it does not write a
+  backup with rows missing (a test proves it). The host's own backups are
+  taken another way and are not affected. To be checked on the hosted
+  database: whether the administrator login there is allowed to read every row
+  for a backup we take ourselves. If it is not, the host's backups are the
+  only backups, and the restore drill uses those.
 - **Order:** After the hosted database. It unblocks pass test 9 and the plan's
   "after" stage (a nightly backup and a monthly drill).
 

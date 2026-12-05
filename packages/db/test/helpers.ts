@@ -45,7 +45,7 @@ async function onServer(serverUrl: string, sql: string): Promise<void> {
  * again instead of forcing them off (which reaches the closing sockets as an
  * error nobody is listening for).
  */
-async function dropDatabase(serverUrl: string, database: string): Promise<void> {
+export async function dropDatabase(serverUrl: string, database: string): Promise<void> {
   for (let attempt = 1; ; attempt++) {
     try {
       await onServer(serverUrl, `drop database if exists ${database}`);

@@ -1454,7 +1454,16 @@ BB_TEST_PG_URL="postgres://postgres@127.0.0.1:54329/postgres" npm run test:resto
 ```
 
 It runs `test/restore.test.ts` alone (`test:pg` and `npm test` also pick the
-file up: `npm test` skips it without `BB_TEST_PG_URL`). The tools are looked
+file up: `npm test` skips it without `BB_TEST_PG_URL`).
+
+The login must be one that row security does not apply to: a superuser, or a
+role with `BYPASSRLS`. Every table forces row security on its owner too, so
+for any other login `pg_dump` stops at the first table ("query would be
+affected by row-level security policy"). It refuses outright and writes no
+backup with rows missing. Run as such a login (the limited administrator on
+port 54330 above), the file proves exactly that refusal with one test and
+skips the rest. To be checked on a hosted database: whether its administrator
+login may take a `pg_dump` backup; the host's own backups are not affected. The tools are looked
 for in `/usr/lib/postgresql/16/bin`; set `BB_PG_BIN_DIR` if they are elsewhere.
 
 What it does, in order:
