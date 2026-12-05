@@ -42,6 +42,15 @@ describe("recordEvent", () => {
       "quote_version_started",
       "quote_closed_by_hand",
       "quote_settings_saved",
+      "job_started",
+      "time_logged",
+      "time_corrected",
+      "expense_added",
+      "expense_changed",
+      "expense_removed",
+      "receipt_added",
+      "deposit_marked",
+      "job_status_changed",
     ]);
   });
 

@@ -59,6 +59,8 @@ export interface SentInfo {
   closedByHand: ClosedByHandView | null;
   /** True when a job was already made from this quote. */
   hasJob: boolean;
+  /** The job's id when there is one, so the screen can open it. */
+  jobId: string | null;
 }
 
 /** The plain line under the approve button. */

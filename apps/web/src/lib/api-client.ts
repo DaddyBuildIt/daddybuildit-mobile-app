@@ -75,6 +75,44 @@ export const apiPatch = <T>(path: string, body?: unknown) => call<T>("PATCH", pa
 
 export const apiDelete = <T>(path: string) => call<T>("DELETE", path);
 
+/**
+ * A POST whose body is a file's own bytes (a receipt photo), not JSON. Errors
+ * come back as the API's plain error, the same as every other call here.
+ */
+export async function apiUpload<T>(path: string, file: Blob): Promise<ApiResult<T>> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": file.type || "application/octet-stream",
+      },
+      body: file,
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    return { ok: false, status: 0, error: OFFLINE };
+  }
+  let data: unknown = null;
+  try {
+    data = await response.json();
+  } catch {
+    // Not JSON: treated as an error below.
+  }
+  if (response.ok) return { ok: true, status: response.status, data: data as T };
+  const error = (data as { error?: ApiFailure } | null)?.error;
+  return {
+    ok: false,
+    status: response.status,
+    error:
+      error && typeof error.message === "string"
+        ? error
+        : { code: "server_error", message: "Something went wrong. Try again in a moment." },
+  };
+}
+
 /** A POST whose answer is a file to save, such as the export. Errors come back as the API's plain error. */
 export async function apiPostFile(
   path: string,

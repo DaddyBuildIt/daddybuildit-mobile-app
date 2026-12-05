@@ -25,9 +25,11 @@ web address, Stripe) needs his yes, because each costs money or an account.
   - [x] 8a. On the phone: the outbox that saves with no signal and sends once,
         the running timer, the "waiting to send" note, receipt file storage
         (`apps/web/src/lib/offline/README.md` holds the contract for the routes)
-  - [ ] 8b. The job routes and screens that use them
+  - [x] 8b. The job routes and screens that use them: start a job from an
+        approved quote, the timer and time by hand, fixing an entry, expenses
+        with receipt photos, the deposit marked by hand, and the job's state
   - [ ] 8c. A timer page that opens with no signal (service worker)
-- [ ] 9. Close-out and suggestions
+- [ ] 9. Close-out, change orders and suggestions
 - [x] 10. Export, delete account, events, audit log
 - [ ] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop
 - [ ] 12. Final check by a senior reviewer, and the list of what waits for the owner
@@ -75,6 +77,10 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - A timer survives a reload, but the app cannot open at all with no signal
   (there is no service worker yet). A small timer page that opens with no
   signal is slice 8c.
+- Receipt photos: nothing limits how many photos a signed-in person can add
+  (each up to 8 MB), and a photo added but never attached to an expense stays
+  until someone removes it. Before going live: a cap for each shop and a
+  clean-up of photos no expense uses.
 - The content policy still allows inline scripts.
 - `packages/db/src/migrate.ts` finds its folder in a way the web build cannot
   bundle; a small build-time loader in `apps/web/scripts` works around it.

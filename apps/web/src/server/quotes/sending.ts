@@ -507,16 +507,17 @@ export async function getSentInfo(tx: Db, shopId: string, quoteId: string): Prom
     }
   }
 
-  const job = await tx.query("select 1 from app.jobs where quote_id = $1 and org_id = $2", [
-    quoteId,
-    shopId,
-  ]);
+  const job = await tx.query<{ id: string }>(
+    "select id from app.jobs where quote_id = $1 and org_id = $2",
+    [quoteId, shopId],
+  );
   return {
     sentAt: sent.rows[0]?.sent_at ? sent.rows[0].sent_at.toISOString() : null,
     links: await listLinks(tx, shopId, quoteId),
     approval,
     closedByHand,
     hasJob: job.rowCount > 0,
+    jobId: job.rows[0]?.id ?? null,
   };
 }
 

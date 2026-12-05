@@ -3,7 +3,15 @@ import type { DbConnection } from "@benchbook/db";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { POST as shops } from "@/app/api/v1/shops/route";
-import { api, ApiError, clientAddress, created, FileReply, isSameOrigin } from "@/server/api";
+import {
+  api,
+  ApiError,
+  BytesReply,
+  clientAddress,
+  created,
+  FileReply,
+  isSameOrigin,
+} from "@/server/api";
 import { setRateLimiterForTests, type RateLimiter, type Rule } from "@/server/rate-limit";
 import { APP_URL, call, signIn, startServer, stopServer } from "./harness";
 
@@ -501,5 +509,66 @@ describe("a route that answers with a file", () => {
     expect(() => new FileReply('a"b.txt', "text/plain", "")).toThrow();
     expect(() => new FileReply("../a.txt", "text/plain", "")).toThrow();
     expect(() => new FileReply("a\r\nb.txt", "text/plain", "")).toThrow();
+  });
+});
+
+describe("a route whose body is a file, and a route that answers with bytes", () => {
+  const upload = api.post({
+    auth: "shop",
+    raw: { maxBytes: 10 },
+    idempotency: "optional",
+    handler: async ({ bytes }) => ({ size: bytes!.byteLength, first: bytes![0] ?? null }),
+  });
+  const show = api.get({
+    auth: "shop",
+    handler: async () => new BytesReply("receipt.png", "image/png", new Uint8Array([1, 2, 3])),
+  });
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47]);
+
+  it("hands over the bytes whatever the content type says, and keeps every other check", async () => {
+    const res = await call(upload, "/api/v1/u", {
+      token: ownerToken,
+      bytes: png,
+      headers: { "content-type": "image/png" },
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ size: 4, first: 0x89 });
+    // The same checks as any route: signed in, same site, the size, the rate limits' shape.
+    expect((await call(upload, "/api/v1/u", { bytes: png })).status).toBe(401);
+    expect(
+      (await call(upload, "/api/v1/u", { token: ownerToken, bytes: png, bare: true })).status,
+    ).toBe(403);
+    const big = await call(upload, "/api/v1/u", { token: ownerToken, bytes: new Uint8Array(11) });
+    expect(big.status).toBe(413);
+    expect((await big.json()).error.code).toBe("too_large");
+  });
+
+  it("treats the same key with other bytes as another request", async () => {
+    const headers = { "idempotency-key": "key-raw-0001", "content-type": "image/png" };
+    const a = await call(upload, "/api/v1/u", { token: ownerToken, bytes: png, headers });
+    expect(a.status).toBe(200);
+    const again = await call(upload, "/api/v1/u", { token: ownerToken, bytes: png, headers });
+    expect(again.headers.get("idempotent-replayed")).toBe("true");
+    const other = await call(upload, "/api/v1/u", {
+      token: ownerToken,
+      bytes: new Uint8Array([9, 9]),
+      headers,
+    });
+    expect(other.status).toBe(409);
+  });
+
+  it("answers with the bytes inline, never sniffed, never shared", async () => {
+    const res = await call(show, "/api/v1/s", { token: ownerToken });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    expect(res.headers.get("content-disposition")).toBe('inline; filename="receipt.png"');
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect(res.headers.get("cache-control")).toBe("private, no-store");
+    expect([...new Uint8Array(await res.arrayBuffer())]).toEqual([1, 2, 3]);
+    expect((await call(show, "/api/v1/s")).status).toBe(401);
+  });
+
+  it("refuses a file name that could break the header", () => {
+    expect(() => new BytesReply('a"b.png', "image/png", new Uint8Array())).toThrow();
   });
 });
