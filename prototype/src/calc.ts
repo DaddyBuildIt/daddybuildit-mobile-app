@@ -18,6 +18,7 @@ import {
   type JobCheckResult,
   type QuoteInput,
   type QuoteResult,
+  type ShopRateInput,
   type ShopRateResult,
   type SuggestResult,
 } from "@benchbook/engine";
@@ -69,8 +70,9 @@ export function money(text: string, field: string, blank?: number): number {
   }
 }
 
-export function computeRate(r: RateInputs): ShopRateResult {
-  return computeShopRate({
+/** The engine's input for the shop rate, from what the owner typed. */
+export function rateInputOf(r: RateInputs): ShopRateInput {
+  return {
     overheadLines: [
       {
         id: "overhead",
@@ -83,7 +85,11 @@ export function computeRate(r: RateInputs): ShopRateResult {
     weeksPerYear: num(r.weeks, "weeks"),
     hoursPerWeek: num(r.hours, "hours"),
     billablePercent: num(r.billable, "billable"),
-  });
+  };
+}
+
+export function computeRate(r: RateInputs): ShopRateResult {
+  return computeShopRate(rateInputOf(r));
 }
 
 /** The shop rate if the numbers work, or null. */

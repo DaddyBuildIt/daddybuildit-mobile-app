@@ -12,6 +12,7 @@ import { customerView, quoteView, quotesView } from "./views/quotes";
 import { finishView, jobView, jobsView } from "./views/jobs";
 import { todayView } from "./views/today";
 import { suggestionsView } from "./views/suggestions";
+import { numbersView } from "./views/numbers";
 import { exportView, listEditorView, moreView, restoreView } from "./views/more";
 
 const SAVE_TEXT: Record<SaveState, string> = {
@@ -29,6 +30,7 @@ const TAB_OF: Record<string, string> = {
   job: "jobs",
   finish: "jobs",
   suggestions: "jobs",
+  numbers: "more",
   more: "more",
   shoprate: "more",
   kinds: "more",
@@ -113,6 +115,8 @@ export function startApp(opts: AppOptions) {
         return finishView(ctx, arg);
       case "suggestions":
         return suggestionsView(ctx);
+      case "numbers":
+        return numbersView(ctx);
       case "more":
         return moreView(ctx);
       case "kinds":

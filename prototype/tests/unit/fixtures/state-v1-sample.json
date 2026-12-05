@@ -1,0 +1,867 @@
+{
+  "shop": {
+    "mode": "sample",
+    "rate": {
+      "overheadMonthly": "1100",
+      "payYear": "55000",
+      "helperYear": "",
+      "weeks": "48",
+      "hours": "40",
+      "billable": "50"
+    },
+    "kinds": ["Dining table", "Bookshelf", "Cabinet", "Small piece"],
+    "stages": ["Design", "Milling", "Joinery", "Sanding", "Finish"],
+    "updatedAt": "2026-12-05T12:00:00.001Z"
+  },
+  "misc": {
+    "timer": null,
+    "accepted": {},
+    "dismissed": {},
+    "updatedAt": "2026-12-05T12:00:00.001Z"
+  },
+  "quotes": {
+    "qsampleshelf": {
+      "id": "qsampleshelf",
+      "jobName": "Oak bookshelf",
+      "kind": "Bookshelf",
+      "description": "A tall oak bookshelf with five adjustable shelves.",
+      "draft": {
+        "materials": [
+          {
+            "id": "m1",
+            "name": "Red oak boards",
+            "qty": "30",
+            "unit": "board_foot",
+            "cost": "9.50",
+            "waste": "15"
+          },
+          {
+            "id": "m2",
+            "name": "Shelf pins and screws",
+            "qty": "1",
+            "unit": "each",
+            "cost": "24",
+            "waste": "0"
+          }
+        ],
+        "labour": [
+          { "id": "l1", "stage": "Design", "hours": "1", "minutes": "0" },
+          { "id": "l2", "stage": "Milling", "hours": "3", "minutes": "0" },
+          { "id": "l3", "stage": "Joinery", "hours": "6", "minutes": "0" },
+          { "id": "l4", "stage": "Sanding", "hours": "3", "minutes": "0" },
+          { "id": "l5", "stage": "Finish", "hours": "2", "minutes": "0" }
+        ],
+        "extras": [],
+        "margin": "35",
+        "rounding": "dollar",
+        "deposit": "50",
+        "includes": "Solid oak bookshelf\nAdjustable shelves\nHand rubbed oil finish",
+        "taught": false,
+        "taughtNote": ""
+      },
+      "versions": [],
+      "approvedAt": null,
+      "approvedVersion": null,
+      "jobId": null,
+      "createdAt": "2026-12-05T12:00:00.000Z",
+      "updatedAt": "2026-12-05T12:00:00.001Z"
+    },
+    "qsampleside": {
+      "id": "qsampleside",
+      "jobName": "Maple side table",
+      "kind": "Small piece",
+      "description": "A small side table in hard maple.",
+      "draft": null,
+      "versions": [
+        {
+          "n": 1,
+          "lockedAt": "2026-12-05T12:00:00.000Z",
+          "input": {
+            "shopRateCents": 7104,
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Hard maple",
+                "quantity": 9,
+                "unit": "board_foot",
+                "unitCostCents": 875,
+                "wastePercent": 20
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Milling", "minutes": 90 },
+              { "id": "l2", "stage": "Joinery", "minutes": 120 },
+              { "id": "l3", "stage": "Sanding", "minutes": 60 },
+              { "id": "l4", "stage": "Finish", "minutes": 60 }
+            ],
+            "extras": [{ "id": "e1", "name": "Delivery", "amountCents": 4000 }],
+            "marginPercent": 30,
+            "finalRounding": "five_dollars",
+            "depositPercent": 50
+          },
+          "result": {
+            "engineVersion": "1.0.1",
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Hard maple",
+                "quantity": 9,
+                "unit": "board_foot",
+                "unitCostCents": 875,
+                "wastePercent": 20,
+                "totalCents": 9450
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Milling", "minutes": 90, "totalCents": 10656 },
+              { "id": "l2", "stage": "Joinery", "minutes": 120, "totalCents": 14208 },
+              { "id": "l3", "stage": "Sanding", "minutes": 60, "totalCents": 7104 },
+              { "id": "l4", "stage": "Finish", "minutes": 60, "totalCents": 7104 }
+            ],
+            "extras": [{ "id": "e1", "name": "Delivery", "totalCents": 4000 }],
+            "labourByStage": [
+              { "stage": "Milling", "minutes": 90, "totalCents": 10656 },
+              { "stage": "Joinery", "minutes": 120, "totalCents": 14208 },
+              { "stage": "Sanding", "minutes": 60, "totalCents": 7104 },
+              { "stage": "Finish", "minutes": 60, "totalCents": 7104 }
+            ],
+            "labourMinutes": 330,
+            "materialsSubtotalCents": 9450,
+            "labourSubtotalCents": 39072,
+            "extrasSubtotalCents": 4000,
+            "costCents": 52522,
+            "marginPercent": 30,
+            "priceBeforeRoundingCents": 75031,
+            "finalRounding": "five_dollars",
+            "roundingCents": 469,
+            "priceCents": 75500,
+            "profitCents": 22978,
+            "trueMarginPercent": 30.43,
+            "trueMarkupPercent": 43.75,
+            "depositPercent": 50,
+            "depositCents": 37750,
+            "balanceCents": 37750,
+            "working": [
+              {
+                "label": "Hard maple (material)",
+                "formula": "9 board feet x $8.75 a unit x (1 + 20% waste)",
+                "value": "$94.50"
+              },
+              {
+                "label": "Milling (labour)",
+                "formula": "90 minutes / 60 x $71.04 an hour",
+                "value": "$106.56"
+              },
+              {
+                "label": "Joinery (labour)",
+                "formula": "120 minutes / 60 x $71.04 an hour",
+                "value": "$142.08"
+              },
+              {
+                "label": "Sanding (labour)",
+                "formula": "60 minutes / 60 x $71.04 an hour",
+                "value": "$71.04"
+              },
+              {
+                "label": "Finish (labour)",
+                "formula": "60 minutes / 60 x $71.04 an hour",
+                "value": "$71.04"
+              },
+              { "label": "Delivery (extra)", "formula": "$40.00", "value": "$40.00" },
+              { "label": "Materials", "formula": "$94.50", "value": "$94.50" },
+              {
+                "label": "Labour",
+                "formula": "$106.56 + $142.08 + $71.04 + $71.04",
+                "value": "$390.72"
+              },
+              { "label": "Extras", "formula": "$40.00", "value": "$40.00" },
+              {
+                "label": "Job cost",
+                "formula": "$94.50 materials + $390.72 labour + $40.00 extras",
+                "value": "$525.22"
+              },
+              {
+                "label": "Price at 30% margin",
+                "formula": "$525.22 / (1 - 0.3)",
+                "value": "$750.31"
+              },
+              {
+                "label": "Rounded up to the next $5",
+                "formula": "$750.31 up to the next $5",
+                "value": "$755.00"
+              },
+              { "label": "Profit", "formula": "$755.00 price - $525.22 cost", "value": "$229.78" },
+              {
+                "label": "Margin (profit as a share of the price)",
+                "formula": "$229.78 / $755.00",
+                "value": "30.43%"
+              },
+              {
+                "label": "Markup (profit as a share of the cost)",
+                "formula": "$229.78 / $525.22",
+                "value": "43.75%"
+              },
+              { "label": "Deposit", "formula": "50% of $755.00", "value": "$377.50" },
+              {
+                "label": "Balance due later",
+                "formula": "$755.00 - $377.50 deposit",
+                "value": "$377.50"
+              }
+            ]
+          },
+          "canonical": "{\"depositPercent\":50,\"engineVersion\":\"1.0.1\",\"extras\":[{\"amountCents\":4000,\"id\":\"e1\",\"name\":\"Delivery\"}],\"finalRounding\":\"five_dollars\",\"labour\":[{\"id\":\"l1\",\"minutes\":90,\"stage\":\"Milling\"},{\"id\":\"l2\",\"minutes\":120,\"stage\":\"Joinery\"},{\"id\":\"l3\",\"minutes\":60,\"stage\":\"Sanding\"},{\"id\":\"l4\",\"minutes\":60,\"stage\":\"Finish\"}],\"marginPercent\":30,\"materials\":[{\"id\":\"m1\",\"name\":\"Hard maple\",\"quantity\":9,\"unit\":\"board_foot\",\"unitCostCents\":875,\"wastePercent\":20}],\"shopRateCents\":7104}",
+          "fingerprint": "4ca6eaf8774423648736597c10cd16dd173ed074aad7af6e1c54eda85523f201",
+          "engineVersion": "1.0.1",
+          "customer": {
+            "jobName": "Maple side table",
+            "description": "A small side table in hard maple.",
+            "included": ["Maple side table", "Clear satin finish"]
+          }
+        }
+      ],
+      "approvedAt": null,
+      "approvedVersion": null,
+      "jobId": null,
+      "createdAt": "2026-12-05T12:00:00.000Z",
+      "updatedAt": "2026-12-05T12:00:00.001Z"
+    },
+    "qsamplecoffee": {
+      "id": "qsamplecoffee",
+      "jobName": "Walnut coffee table",
+      "kind": "Small piece",
+      "description": "A low coffee table in black walnut.",
+      "draft": null,
+      "versions": [
+        {
+          "n": 1,
+          "lockedAt": "2026-12-05T12:00:00.000Z",
+          "input": {
+            "shopRateCents": 7104,
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Black walnut",
+                "quantity": 14,
+                "unit": "board_foot",
+                "unitCostCents": 1250,
+                "wastePercent": 20
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Design", "minutes": 60 },
+              { "id": "l2", "stage": "Milling", "minutes": 150 },
+              { "id": "l3", "stage": "Joinery", "minutes": 240 },
+              { "id": "l4", "stage": "Sanding", "minutes": 120 },
+              { "id": "l5", "stage": "Finish", "minutes": 90 }
+            ],
+            "extras": [{ "id": "e1", "name": "Delivery", "amountCents": 6000 }],
+            "marginPercent": 35,
+            "finalRounding": "five_dollars",
+            "depositPercent": 50
+          },
+          "result": {
+            "engineVersion": "1.0.1",
+            "materials": [
+              {
+                "id": "m1",
+                "name": "Black walnut",
+                "quantity": 14,
+                "unit": "board_foot",
+                "unitCostCents": 1250,
+                "wastePercent": 20,
+                "totalCents": 21000
+              }
+            ],
+            "labour": [
+              { "id": "l1", "stage": "Design", "minutes": 60, "totalCents": 7104 },
+              { "id": "l2", "stage": "Milling", "minutes": 150, "totalCents": 17760 },
+              { "id": "l3", "stage": "Joinery", "minutes": 240, "totalCents": 28416 },
+              { "id": "l4", "stage": "Sanding", "minutes": 120, "totalCents": 14208 },
+              { "id": "l5", "stage": "Finish", "minutes": 90, "totalCents": 10656 }
+            ],
+            "extras": [{ "id": "e1", "name": "Delivery", "totalCents": 6000 }],
+            "labourByStage": [
+              { "stage": "Design", "minutes": 60, "totalCents": 7104 },
+              { "stage": "Milling", "minutes": 150, "totalCents": 17760 },
+              { "stage": "Joinery", "minutes": 240, "totalCents": 28416 },
+              { "stage": "Sanding", "minutes": 120, "totalCents": 14208 },
+              { "stage": "Finish", "minutes": 90, "totalCents": 10656 }
+            ],
+            "labourMinutes": 660,
+            "materialsSubtotalCents": 21000,
+            "labourSubtotalCents": 78144,
+            "extrasSubtotalCents": 6000,
+            "costCents": 105144,
+            "marginPercent": 35,
+            "priceBeforeRoundingCents": 161760,
+            "finalRounding": "five_dollars",
+            "roundingCents": 240,
+            "priceCents": 162000,
+            "profitCents": 56856,
+            "trueMarginPercent": 35.1,
+            "trueMarkupPercent": 54.07,
+            "depositPercent": 50,
+            "depositCents": 81000,
+            "balanceCents": 81000,
+            "working": [
+              {
+                "label": "Black walnut (material)",
+                "formula": "14 board feet x $12.50 a unit x (1 + 20% waste)",
+                "value": "$210.00"
+              },
+              {
+                "label": "Design (labour)",
+                "formula": "60 minutes / 60 x $71.04 an hour",
+                "value": "$71.04"
+              },
+              {
+                "label": "Milling (labour)",
+                "formula": "150 minutes / 60 x $71.04 an hour",
+                "value": "$177.60"
+              },
+              {
+                "label": "Joinery (labour)",
+                "formula": "240 minutes / 60 x $71.04 an hour",
+                "value": "$284.16"
+              },
+              {
+                "label": "Sanding (labour)",
+                "formula": "120 minutes / 60 x $71.04 an hour",
+                "value": "$142.08"
+              },
+              {
+                "label": "Finish (labour)",
+                "formula": "90 minutes / 60 x $71.04 an hour",
+                "value": "$106.56"
+              },
+              { "label": "Delivery (extra)", "formula": "$60.00", "value": "$60.00" },
+              { "label": "Materials", "formula": "$210.00", "value": "$210.00" },
+              {
+                "label": "Labour",
+                "formula": "$71.04 + $177.60 + $284.16 + $142.08 + $106.56",
+                "value": "$781.44"
+              },
+              { "label": "Extras", "formula": "$60.00", "value": "$60.00" },
+              {
+                "label": "Job cost",
+                "formula": "$210.00 materials + $781.44 labour + $60.00 extras",
+                "value": "$1,051.44"
+              },
+              {
+                "label": "Price at 35% margin",
+                "formula": "$1,051.44 / (1 - 0.35)",
+                "value": "$1,617.60"
+              },
+              {
+                "label": "Rounded up to the next $5",
+                "formula": "$1,617.60 up to the next $5",
+                "value": "$1,620.00"
+              },
+              {
+                "label": "Profit",
+                "formula": "$1,620.00 price - $1,051.44 cost",
+                "value": "$568.56"
+              },
+              {
+                "label": "Margin (profit as a share of the price)",
+                "formula": "$568.56 / $1,620.00",
+                "value": "35.1%"
+              },
+              {
+                "label": "Markup (profit as a share of the cost)",
+                "formula": "$568.56 / $1,051.44",
+                "value": "54.07%"
+              },
+              { "label": "Deposit", "formula": "50% of $1,620.00", "value": "$810.00" },
+              {
+                "label": "Balance due later",
+                "formula": "$1,620.00 - $810.00 deposit",
+                "value": "$810.00"
+              }
+            ]
+          },
+          "canonical": "{\"depositPercent\":50,\"engineVersion\":\"1.0.1\",\"extras\":[{\"amountCents\":6000,\"id\":\"e1\",\"name\":\"Delivery\"}],\"finalRounding\":\"five_dollars\",\"labour\":[{\"id\":\"l1\",\"minutes\":60,\"stage\":\"Design\"},{\"id\":\"l2\",\"minutes\":150,\"stage\":\"Milling\"},{\"id\":\"l3\",\"minutes\":240,\"stage\":\"Joinery\"},{\"id\":\"l4\",\"minutes\":120,\"stage\":\"Sanding\"},{\"id\":\"l5\",\"minutes\":90,\"stage\":\"Finish\"}],\"marginPercent\":35,\"materials\":[{\"id\":\"m1\",\"name\":\"Black walnut\",\"quantity\":14,\"unit\":\"board_foot\",\"unitCostCents\":1250,\"wastePercent\":20}],\"shopRateCents\":7104}",
+          "fingerprint": "d7f79bc0a5cf97d507e9a4f37cb869f13a94d1bd42634997746adc627117e57a",
+          "engineVersion": "1.0.1",
+          "customer": {
+            "jobName": "Walnut coffee table",
+            "description": "A low coffee table in black walnut.",
+            "included": ["Walnut coffee table", "Hardwax oil finish"]
+          }
+        }
+      ],
+      "approvedAt": "2026-12-05T12:00:00.000Z",
+      "approvedVersion": 1,
+      "jobId": "jsamplecoffee",
+      "createdAt": "2026-12-05T12:00:00.000Z",
+      "updatedAt": "2026-12-05T12:00:00.001Z"
+    }
+  },
+  "jobs": {
+    "jsamplecoffee": {
+      "id": "jsamplecoffee",
+      "quoteId": "qsamplecoffee",
+      "versionN": 1,
+      "name": "Walnut coffee table",
+      "kind": "Small piece",
+      "startedAt": "2026-12-05T12:00:00.000Z",
+      "status": "open",
+      "quotedStages": [
+        { "stage": "Design", "minutes": 60 },
+        { "stage": "Milling", "minutes": 150 },
+        { "stage": "Joinery", "minutes": 240 },
+        { "stage": "Sanding", "minutes": 120 },
+        { "stage": "Finish", "minutes": 90 }
+      ],
+      "quotedMaterialsCents": 21000,
+      "quotedExtrasCents": 6000,
+      "quotedPriceCents": 162000,
+      "depositDueCents": 81000,
+      "entries": [
+        {
+          "id": "tsample1",
+          "stage": "Design",
+          "seconds": 3900,
+          "date": "2026-12-02",
+          "note": "Sketches and a full size drawing",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsample2",
+          "stage": "Milling",
+          "seconds": 9300,
+          "date": "2026-12-03",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsample3",
+          "stage": "Joinery",
+          "seconds": 7200,
+          "date": "2026-12-04",
+          "note": "Legs and aprons",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "expenses": [
+        {
+          "id": "xsample1",
+          "what": "Walnut boards",
+          "cents": 21500,
+          "type": "materials",
+          "date": "2026-12-01",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "deposits": [
+        { "id": "dsample1", "cents": 81000, "date": "2026-12-01", "at": "2026-12-05T12:00:00.000Z" }
+      ],
+      "closeout": null,
+      "updatedAt": "2026-12-05T12:00:00.001Z"
+    },
+    "jsampletable1": {
+      "id": "jsampletable1",
+      "quoteId": null,
+      "versionN": null,
+      "name": "Maple dining table",
+      "kind": "Dining table",
+      "startedAt": "2026-12-05T12:00:00.000Z",
+      "status": "closed",
+      "quotedStages": [
+        { "stage": "Design", "minutes": 90 },
+        { "stage": "Milling", "minutes": 300 },
+        { "stage": "Joinery", "minutes": 720 },
+        { "stage": "Sanding", "minutes": 240 },
+        { "stage": "Finish", "minutes": 240 }
+      ],
+      "quotedMaterialsCents": 95524,
+      "quotedExtrasCents": 15000,
+      "quotedPriceCents": 478000,
+      "depositDueCents": 239000,
+      "entries": [
+        {
+          "id": "tsampletable10",
+          "stage": "Design",
+          "seconds": 5400,
+          "date": "2026-10-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable11",
+          "stage": "Milling",
+          "seconds": 18000,
+          "date": "2026-10-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable12",
+          "stage": "Joinery",
+          "seconds": 47520,
+          "date": "2026-10-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable13",
+          "stage": "Sanding",
+          "seconds": 18720,
+          "date": "2026-10-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable14",
+          "stage": "Finish",
+          "seconds": 12960,
+          "date": "2026-10-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "expenses": [
+        {
+          "id": "xsampletable1a",
+          "what": "Hardwood",
+          "cents": 101250,
+          "type": "materials",
+          "date": "2026-10-21",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "xsampletable1b",
+          "what": "Delivery",
+          "cents": 15000,
+          "type": "other",
+          "date": "2026-10-28",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "deposits": [
+        {
+          "id": "dsampletable1",
+          "cents": 239000,
+          "date": "2026-10-16",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "closeout": {
+        "priceCents": 478000,
+        "feePercent": 3,
+        "closedAt": "2026-12-05T12:00:00.000Z",
+        "rate": { "overheadPerHourCents": 1375, "payPerHourCents": 5729 }
+      },
+      "updatedAt": "2026-12-05T12:00:00.001Z"
+    },
+    "jsampletable2": {
+      "id": "jsampletable2",
+      "quoteId": null,
+      "versionN": null,
+      "name": "Ash dining table",
+      "kind": "Dining table",
+      "startedAt": "2026-12-05T12:00:00.000Z",
+      "status": "closed",
+      "quotedStages": [
+        { "stage": "Design", "minutes": 90 },
+        { "stage": "Milling", "minutes": 300 },
+        { "stage": "Joinery", "minutes": 720 },
+        { "stage": "Sanding", "minutes": 240 },
+        { "stage": "Finish", "minutes": 240 }
+      ],
+      "quotedMaterialsCents": 95524,
+      "quotedExtrasCents": 15000,
+      "quotedPriceCents": 478000,
+      "depositDueCents": 239000,
+      "entries": [
+        {
+          "id": "tsampletable20",
+          "stage": "Design",
+          "seconds": 5400,
+          "date": "2026-10-16",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable21",
+          "stage": "Milling",
+          "seconds": 19800,
+          "date": "2026-10-16",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable22",
+          "stage": "Joinery",
+          "seconds": 51840,
+          "date": "2026-10-16",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable23",
+          "stage": "Sanding",
+          "seconds": 20160,
+          "date": "2026-10-16",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable24",
+          "stage": "Finish",
+          "seconds": 14400,
+          "date": "2026-10-16",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "expenses": [
+        {
+          "id": "xsampletable2a",
+          "what": "Hardwood",
+          "cents": 101250,
+          "type": "materials",
+          "date": "2026-10-11",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "xsampletable2b",
+          "what": "Delivery",
+          "cents": 15000,
+          "type": "other",
+          "date": "2026-10-18",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "deposits": [
+        {
+          "id": "dsampletable2",
+          "cents": 239000,
+          "date": "2026-10-06",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "closeout": {
+        "priceCents": 478000,
+        "feePercent": 3,
+        "closedAt": "2026-12-05T12:00:00.000Z",
+        "rate": { "overheadPerHourCents": 1375, "payPerHourCents": 5729 }
+      },
+      "updatedAt": "2026-12-05T12:00:00.001Z"
+    },
+    "jsampletable3": {
+      "id": "jsampletable3",
+      "quoteId": null,
+      "versionN": null,
+      "name": "Oak dining table",
+      "kind": "Dining table",
+      "startedAt": "2026-12-05T12:00:00.000Z",
+      "status": "closed",
+      "quotedStages": [
+        { "stage": "Design", "minutes": 90 },
+        { "stage": "Milling", "minutes": 300 },
+        { "stage": "Joinery", "minutes": 720 },
+        { "stage": "Sanding", "minutes": 240 },
+        { "stage": "Finish", "minutes": 240 }
+      ],
+      "quotedMaterialsCents": 95524,
+      "quotedExtrasCents": 15000,
+      "quotedPriceCents": 478000,
+      "depositDueCents": 239000,
+      "entries": [
+        {
+          "id": "tsampletable30",
+          "stage": "Design",
+          "seconds": 5400,
+          "date": "2026-10-06",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable31",
+          "stage": "Milling",
+          "seconds": 19800,
+          "date": "2026-10-06",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable32",
+          "stage": "Joinery",
+          "seconds": 51840,
+          "date": "2026-10-06",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable33",
+          "stage": "Sanding",
+          "seconds": 20160,
+          "date": "2026-10-06",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable34",
+          "stage": "Finish",
+          "seconds": 14400,
+          "date": "2026-10-06",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "expenses": [
+        {
+          "id": "xsampletable3a",
+          "what": "Hardwood",
+          "cents": 101250,
+          "type": "materials",
+          "date": "2026-10-01",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "xsampletable3b",
+          "what": "Delivery",
+          "cents": 15000,
+          "type": "other",
+          "date": "2026-10-08",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "deposits": [
+        {
+          "id": "dsampletable3",
+          "cents": 239000,
+          "date": "2026-09-26",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "closeout": {
+        "priceCents": 478000,
+        "feePercent": 3,
+        "closedAt": "2026-12-05T12:00:00.000Z",
+        "rate": { "overheadPerHourCents": 1375, "payPerHourCents": 5729 }
+      },
+      "updatedAt": "2026-12-05T12:00:00.001Z"
+    },
+    "jsampletable4": {
+      "id": "jsampletable4",
+      "quoteId": null,
+      "versionN": null,
+      "name": "Cherry dining table",
+      "kind": "Dining table",
+      "startedAt": "2026-12-05T12:00:00.000Z",
+      "status": "closed",
+      "quotedStages": [
+        { "stage": "Design", "minutes": 90 },
+        { "stage": "Milling", "minutes": 300 },
+        { "stage": "Joinery", "minutes": 720 },
+        { "stage": "Sanding", "minutes": 240 },
+        { "stage": "Finish", "minutes": 240 }
+      ],
+      "quotedMaterialsCents": 95524,
+      "quotedExtrasCents": 15000,
+      "quotedPriceCents": 478000,
+      "depositDueCents": 239000,
+      "entries": [
+        {
+          "id": "tsampletable40",
+          "stage": "Design",
+          "seconds": 5400,
+          "date": "2026-09-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable41",
+          "stage": "Milling",
+          "seconds": 21600,
+          "date": "2026-09-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable42",
+          "stage": "Joinery",
+          "seconds": 56160,
+          "date": "2026-09-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable43",
+          "stage": "Sanding",
+          "seconds": 21600,
+          "date": "2026-09-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "tsampletable44",
+          "stage": "Finish",
+          "seconds": 15840,
+          "date": "2026-09-26",
+          "note": "",
+          "source": "hand",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "expenses": [
+        {
+          "id": "xsampletable4a",
+          "what": "Hardwood",
+          "cents": 101250,
+          "type": "materials",
+          "date": "2026-09-21",
+          "at": "2026-12-05T12:00:00.000Z"
+        },
+        {
+          "id": "xsampletable4b",
+          "what": "Delivery",
+          "cents": 15000,
+          "type": "other",
+          "date": "2026-09-28",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "deposits": [
+        {
+          "id": "dsampletable4",
+          "cents": 239000,
+          "date": "2026-09-16",
+          "at": "2026-12-05T12:00:00.000Z"
+        }
+      ],
+      "closeout": {
+        "priceCents": 478000,
+        "feePercent": 3,
+        "closedAt": "2026-12-05T12:00:00.000Z",
+        "rate": { "overheadPerHourCents": 1375, "payPerHourCents": 5729 }
+      },
+      "updatedAt": "2026-12-05T12:00:00.001Z"
+    }
+  },
+  "deleted": {}
+}
