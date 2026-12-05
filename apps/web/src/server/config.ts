@@ -1,4 +1,5 @@
 import "server-only";
+import path from "node:path";
 import { z } from "zod";
 
 /**
@@ -19,6 +20,8 @@ export interface Config {
   sessionSecret: string;
   /** Where the database is: in-process PGlite in a folder, or a real Postgres. */
   db: { kind: "pglite"; dataDir: string } | { kind: "pg"; url: string };
+  /** Where uploaded files (receipt photos) are kept on disk: a folder next to the database folder. */
+  filesDir: string;
   /** The public address of the app (origin only, no trailing slash). */
   appUrl: string;
   /** True when appUrl is https: the session cookie is then Secure and named __Host-. */
@@ -42,6 +45,7 @@ const Env = z.object({
     .regex(/^postgres(ql)?:\/\//, "DATABASE_URL must start with postgres:// or postgresql://")
     .optional(),
   BB_DATA_DIR: z.string().min(1).optional(),
+  BB_FILES_DIR: z.string().min(1).optional(),
   APP_URL: z
     .url({ protocol: /^https?$/, error: "APP_URL must be an http or https address" })
     .optional(),
@@ -110,6 +114,7 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     db: realDb
       ? { kind: "pg", url: e.DATABASE_URL! }
       : { kind: "pglite", dataDir: e.BB_DATA_DIR ?? ".data/pglite" },
+    filesDir: e.BB_FILES_DIR ?? path.join(path.dirname(e.BB_DATA_DIR ?? ".data/pglite"), "files"),
     appUrl: url.origin,
     secureCookies,
     emailMode: e.EMAIL_MODE ?? "outbox",

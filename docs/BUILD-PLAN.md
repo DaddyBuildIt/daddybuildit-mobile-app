@@ -22,6 +22,10 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [x] 6. Shop rate, kinds of job, customers
 - [ ] 7. Quotes: builder, versions, send, the customer's page, approval
 - [ ] 8. Jobs: timer with no signal, time entries, expenses, deposit marked, change orders
+  - [x] 8a. On the phone: the outbox that saves with no signal and sends once,
+        the running timer, the "waiting to send" note, receipt file storage
+        (`apps/web/src/lib/offline/README.md` holds the contract for the routes)
+  - [ ] 8b. The job routes and screens that use them
 - [ ] 9. Close-out and suggestions
 - [x] 10. Export, delete account, events, audit log
 - [ ] 11. Hardening: security headers, rate limits, accessibility, full phone-size run of the core loop

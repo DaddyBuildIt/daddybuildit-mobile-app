@@ -254,3 +254,28 @@ the administrator's, so tests can still set up and look at rows. Write route
 tests so they pass both ways: reach the database through the routes, or
 through that returned connection, never by assuming the app's own connection
 may read tables.
+
+## Files
+
+Receipt photos go through a store, not straight to the disk. Nothing uses it
+yet: the upload route and the `files` rows come with the job screens.
+
+- `src/server/storage/file-store.ts`: the `FileStore` interface
+  (`put(path, bytes, contentType)`, `get(path)`, `delete(path)`) and
+  `getFileStore()`, which today returns the local-disk store. Tests swap it with
+  `setFileStoreForTests`.
+- `src/server/storage/local-disk.ts`: keeps files under `filesDir`, a folder next
+  to the database folder (`.data/files` by default; `BB_FILES_DIR` sets another).
+  Build paths only with `receiptPath(shopId, fileId, ext)`, which gives
+  `shops/<shopId>/receipts/<fileId>.<ext>`. Every call refuses an absolute path,
+  `..`, a backslash, a NUL, an empty part, or anything that resolves outside the
+  root (`BadFilePath`). Writes go to a temporary name and are renamed into
+  place. `delete` of a missing file is not an error. The content type is kept in
+  a small `<file>.type` note beside the file.
+- `src/server/storage/images.ts`: `sniffImage(bytes)` names a JPEG, PNG or WebP
+  from the file's first bytes, or gives null. Never trust the type or name the
+  phone sends. `MAX_RECEIPT_BYTES` is 8 MB; the upload route checks size first.
+- The route that uploads must: check the size, call `sniffImage`, store with
+  the sniffed `contentType` and `ext`, write the `files` row (`storage_path` is
+  the relative path), and serve photos back only through a signed-in route that
+  checks the shop, never from a public folder.

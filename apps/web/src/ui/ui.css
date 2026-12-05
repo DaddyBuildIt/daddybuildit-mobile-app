@@ -976,3 +976,28 @@
   font-size: 1.5rem;
   font-variant-numeric: tabular-nums;
 }
+
+/* Sync note: what is saved on the phone and not sent yet */
+.bb-sync {
+  display: grid;
+  gap: var(--space-2);
+  min-width: 0;
+}
+.bb-sync__list {
+  list-style: none;
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  display: grid;
+  gap: var(--space-2);
+}
+.bb-sync__item {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+.bb-sync__message {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
