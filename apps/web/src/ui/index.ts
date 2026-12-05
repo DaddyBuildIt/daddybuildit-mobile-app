@@ -44,6 +44,7 @@ export {
   type TextInputProps,
 } from "./inputs";
 export { LinkList, type LinkListItem, type LinkListProps } from "./LinkList";
+export { QuotePaper, type PaperLine, type QuotePaperProps } from "./QuotePaper";
 export { ReadoutBar, type ReadoutBarProps } from "./ReadoutBar";
 export { StatusChip, type ChipTone, type StatusChipProps } from "./StatusChip";
 export { Checklist, type ChecklistItem, type ChecklistProps } from "./Checklist";

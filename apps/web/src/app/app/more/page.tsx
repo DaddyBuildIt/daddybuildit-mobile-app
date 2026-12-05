@@ -21,6 +21,9 @@ export default async function MorePage() {
           <ButtonLink variant="secondary" block href="/app/more/customers">
             Customers
           </ButtonLink>
+          <ButtonLink variant="secondary" block href="/app/more/sending">
+            Sending quotes
+          </ButtonLink>
         </div>
       </Card>
       <Card title="Your data">

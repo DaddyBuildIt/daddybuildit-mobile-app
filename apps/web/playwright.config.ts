@@ -96,10 +96,11 @@ export default defineConfig({
       BB_DATA_DIR: freshDataDir(),
       // A made-up value for tests only; never used anywhere real.
       SESSION_SECRET: "browser-tests-only-session-secret-not-for-real-use",
-      // Every test signs in from 127.0.0.1, so the per-address limits are raised for
-      // this run only (allowed only on the in-process database). The limits themselves
-      // are proven by the unit tests.
-      RATE_LIMIT_SCALE: "20",
+      // Every test signs in from 127.0.0.1, and the whole run signs in more often than
+      // 20 times the limit allows in 10 minutes, so the per-address limits are raised
+      // 100 times for this run only (allowed only on the in-process database). The
+      // limits themselves are proven by the unit tests.
+      RATE_LIMIT_SCALE: "100",
     },
   },
 });

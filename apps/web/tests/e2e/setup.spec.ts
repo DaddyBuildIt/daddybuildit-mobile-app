@@ -304,7 +304,13 @@ test.describe("the More tab", () => {
     await expect(page.getByText("@example.com")).toBeVisible();
     await expect(page.getByRole("button", { name: "Sign out" })).toBeVisible();
     await page.getByRole("link", { name: "Kinds of job" }).click();
-    await expect(page.getByRole("link", { name: "More" })).toBeVisible();
+    // Wait for the new page, then find its own way back (the tab bar's "More" link is outside main).
+    await expect(page).toHaveURL(/\/app\/more\/kinds$/);
+    await expect(page.getByRole("heading", { level: 1, name: "Kinds of job" })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: "More" })).toHaveAttribute(
+      "href",
+      "/app/more",
+    );
   });
 });
 

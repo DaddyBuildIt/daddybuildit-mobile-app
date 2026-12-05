@@ -575,7 +575,7 @@ export function QuoteBuilder({
           >
             Add a line
           </Button>
-          <Button onClick={() => void openPreview()}>Preview</Button>
+          <Button onClick={() => void openPreview()}>Preview and send</Button>
         </div>
       </Card>
 

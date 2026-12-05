@@ -1,13 +1,14 @@
-import { formatCents } from "@benchbook/engine";
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
-import { ButtonLink, Card, Notice, PageHeader, Rows, StatusChip } from "@/ui";
+import { PageHeader } from "@/ui";
 import { STATUS_LABEL } from "@/lib/quotes";
 import { requireShop } from "@/server/context";
 import { listCustomers } from "@/server/customers";
 import { listJobTypes } from "@/server/job-types";
+import { getSentInfo } from "@/server/quotes/sending";
 import { getQuoteDetail } from "@/server/quotes/store";
 import { QuoteBuilder } from "./QuoteBuilder";
+import { SentQuote } from "./SentQuote";
 
 export const metadata: Metadata = { title: "Quote" };
 
@@ -24,6 +25,7 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
       detail,
       kinds: await listJobTypes(tx, shop.id, true),
       customers: await listCustomers(tx, shop.id, { limit: 100 }),
+      sent: detail.version.isDraft ? null : await getSentInfo(tx, shop.id, id),
     };
   });
   if (!loaded) notFound();
@@ -47,30 +49,23 @@ export default async function QuotePage({ params }: { params: Promise<{ id: stri
     <>
       <PageHeader
         title="Quote"
-        subtitle={`Version ${detail.version.versionNo}, ${STATUS_LABEL[detail.status].toLowerCase()}. It saves as you type.`}
+        subtitle={
+          detail.version.isDraft
+            ? `Version ${detail.version.versionNo}, ${STATUS_LABEL[detail.status].toLowerCase()}. It saves as you type.`
+            : `Version ${detail.version.versionNo}, ${STATUS_LABEL[detail.status].toLowerCase()}.`
+        }
         backHref="/app/quotes"
         backLabel="Quotes"
       />
       {detail.version.isDraft ? (
         <QuoteBuilder detail={detail} kinds={kinds} customers={customers} />
       ) : (
-        <>
-          <Notice tone="info">This version was sent, so it can no longer be changed.</Notice>
-          <Card title={detail.title}>
-            <div className="stack">
-              <StatusChip tone="info">{STATUS_LABEL[detail.status]}</StatusChip>
-              <Rows
-                rows={[
-                  { label: "Price", value: formatCents(detail.version.result.priceCents) },
-                  { label: "Deposit", value: formatCents(detail.version.result.depositCents ?? 0) },
-                ]}
-              />
-              <ButtonLink variant="secondary" href={`/app/quotes/${detail.id}/preview`}>
-                See what your customer sees
-              </ButtonLink>
-            </div>
-          </Card>
-        </>
+        <SentQuote
+          key={`${detail.status}-${detail.version.versionNo}`}
+          detail={detail}
+          info={loaded.sent!}
+          timeZone={shop.timeZone}
+        />
       )}
     </>
   );
