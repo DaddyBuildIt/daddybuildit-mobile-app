@@ -1,5 +1,7 @@
 import { defineConfig } from "@playwright/test";
-import { existsSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
 
 /**
  * Finding the browser. Playwright looks for the Chromium build that matches
@@ -16,7 +18,23 @@ function chromiumPath(): string | undefined {
   return existsSync(fallback) && !process.env.CI ? fallback : undefined;
 }
 
-const PORT = 3200;
+/**
+ * A fresh, empty database folder for each run. This file is read again by
+ * every test worker, so the folder is made once and handed on in the
+ * environment (workers do not start the server; only the first read matters).
+ */
+function freshDataDir(): string {
+  if (!process.env.BB_E2E_DATA_DIR) {
+    const dir = mkdtempSync(path.join(tmpdir(), "benchbook-e2e-"));
+    process.env.BB_E2E_DATA_DIR = dir;
+    // Removed when the run ends (after the server has stopped).
+    process.once("exit", () => rmSync(dir, { recursive: true, force: true }));
+  }
+  return process.env.BB_E2E_DATA_DIR;
+}
+
+// 3200 unless BB_E2E_PORT says otherwise (for when another server already holds 3200).
+const PORT = Number(process.env.BB_E2E_PORT ?? 3200);
 const baseURL = `http://127.0.0.1:${PORT}`;
 const executablePath = chromiumPath();
 
@@ -63,10 +81,25 @@ export default defineConfig({
   ],
   webServer: {
     // Builds the app, then serves the production build, which is what we test.
-    command: "npm run build && npm run start",
+    command: `npm run build && npm run start -- --port ${PORT}`,
     url: `${baseURL}/api/v1/health`,
-    reuseExistingServer: !process.env.CI,
+    // Never reuse a server: the tests need this run's settings and an empty database.
+    reuseExistingServer: false,
     timeout: 240_000,
-    env: { NEXT_TELEMETRY_DISABLED: "1" },
+    env: {
+      NEXT_TELEMETRY_DISABLED: "1",
+      APP_URL: baseURL,
+      // The test-only route that reads emailed codes. It works only on the in-process
+      // database, so DATABASE_URL is cleared to be sure.
+      BB_TEST_HOOKS: "1",
+      DATABASE_URL: "",
+      BB_DATA_DIR: freshDataDir(),
+      // A made-up value for tests only; never used anywhere real.
+      SESSION_SECRET: "browser-tests-only-session-secret-not-for-real-use",
+      // Every test signs in from 127.0.0.1, so the per-address limits are raised for
+      // this run only (allowed only on the in-process database). The limits themselves
+      // are proven by the unit tests.
+      RATE_LIMIT_SCALE: "20",
+    },
   },
 });

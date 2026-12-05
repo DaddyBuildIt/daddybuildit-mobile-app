@@ -1,10 +1,10 @@
-import { expect, test } from "@playwright/test";
-import { expectNoSidewaysScroll, ROUTES, settle } from "./support";
+import { expect, expectNoSidewaysScroll, test, ROUTES, settle } from "./support";
 
 test.describe("320px wide", () => {
   test.use({ viewport: { width: 320, height: 568 } });
   for (const route of ROUTES) {
-    test(`${route.path} does not scroll sideways`, async ({ page }) => {
+    test(`${route.path} does not scroll sideways`, async ({ page, as }) => {
+      await as(route.as);
       await page.goto(route.path);
       await settle(page);
       await expectNoSidewaysScroll(page);
@@ -13,7 +13,8 @@ test.describe("320px wide", () => {
 });
 
 test.describe("bottom tabs", () => {
-  test("move between the four screens and mark the current one", async ({ page }) => {
+  test("move between the four screens and mark the current one", async ({ page, as }) => {
+    await as("member");
     await page.goto("/app");
     const tabs = page.getByRole("navigation", { name: "Main" });
     await expect(tabs.getByRole("link")).toHaveText(["Today", "Quotes", "Jobs", "More"]);
@@ -33,7 +34,8 @@ test.describe("bottom tabs", () => {
     }
   });
 
-  test("have touch targets of at least 48px", async ({ page }) => {
+  test("have touch targets of at least 48px", async ({ page, as }) => {
+    await as("member");
     await page.goto("/app");
     for (const link of await page
       .getByRole("navigation", { name: "Main" })

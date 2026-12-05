@@ -153,3 +153,8 @@ main:focus {
     animation: none !important;
   }
 }
+
+/* Long words (an email address) wrap instead of pushing the page sideways. */
+.bb-break {
+  overflow-wrap: anywhere;
+}

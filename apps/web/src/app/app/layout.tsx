@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { BottomTabs, type TabItem } from "@/ui";
+import { requireShop } from "@/server/context";
 import { JobsIcon, MoreIcon, QuotesIcon, TodayIcon } from "./tab-icons";
 
 const TABS: TabItem[] = [
@@ -9,8 +10,13 @@ const TABS: TabItem[] = [
   { href: "/app/more", label: "More", icon: <MoreIcon /> },
 ];
 
-/** The signed-in area. Every screen under /app gets the bottom tab bar. */
-export default function AppLayout({ children }: { children: ReactNode }) {
+/**
+ * The signed-in area. Every screen under /app gets the bottom tab bar, and
+ * needs a session with a shop: no session goes to /sign-in (coming back here
+ * afterwards), no shop yet goes to /welcome.
+ */
+export default async function AppLayout({ children }: { children: ReactNode }) {
+  await requireShop();
   return (
     <div className="app-shell">
       <main id="main" tabIndex={-1} className="page">

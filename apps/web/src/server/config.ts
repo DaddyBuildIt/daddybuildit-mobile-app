@@ -1,0 +1,134 @@
+import "server-only";
+import { z } from "zod";
+
+/**
+ * The server's settings, read once from the environment and checked with Zod.
+ * A bad or missing setting stops the server with a clear message (see
+ * src/instrumentation.ts), instead of failing on some later request.
+ *
+ * Names only are listed in the repository's .env.example.
+ */
+
+/** Used only on the in-process database (PGlite), never with a real one. */
+export const DEV_SESSION_SECRET = "development-only-session-secret-never-use-for-real";
+
+const DEV_APP_URL = "http://127.0.0.1:3200";
+
+export interface Config {
+  /** Keys every code and session token hash. At least 32 characters. */
+  sessionSecret: string;
+  /** Where the database is: in-process PGlite in a folder, or a real Postgres. */
+  db: { kind: "pglite"; dataDir: string } | { kind: "pg"; url: string };
+  /** The public address of the app (origin only, no trailing slash). */
+  appUrl: string;
+  /** True when appUrl is https: the session cookie is then Secure and named __Host-. */
+  secureCookies: boolean;
+  /** How mail goes out. Only "outbox" (written to the database) exists for now. */
+  emailMode: "outbox";
+  /** The browser-test route that reads the outbox. Only ever on with PGlite. */
+  testHooks: boolean;
+  /** Multiplies every rate limit. Above 1 only for local browser tests on PGlite. */
+  rateLimitScale: number;
+  production: boolean;
+}
+
+const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
+
+const Env = z.object({
+  NODE_ENV: z.string().optional(),
+  SESSION_SECRET: z.string().optional(),
+  DATABASE_URL: z
+    .string()
+    .regex(/^postgres(ql)?:\/\//, "DATABASE_URL must start with postgres:// or postgresql://")
+    .optional(),
+  BB_DATA_DIR: z.string().min(1).optional(),
+  APP_URL: z
+    .url({ protocol: /^https?$/, error: "APP_URL must be an http or https address" })
+    .optional(),
+  EMAIL_MODE: z.enum(["outbox"], { error: "EMAIL_MODE can only be outbox for now" }).optional(),
+  BB_TEST_HOOKS: z.enum(["0", "1"], { error: "BB_TEST_HOOKS must be 0 or 1" }).optional(),
+  RATE_LIMIT_SCALE: z.coerce.number().int().min(1).max(1000).optional(),
+});
+
+export class ConfigError extends Error {
+  constructor(problems: string[]) {
+    super(`Benchbook cannot start. Fix these settings:\n- ${problems.join("\n- ")}`);
+    this.name = "ConfigError";
+  }
+}
+
+/** Reads settings from `env`. Pure, so tests can give it any environment. Throws ConfigError. */
+export function loadConfig(env: Record<string, string | undefined>): Config {
+  // Treat empty strings as not set, the way a shell `FOO=` usually means.
+  const clean = Object.fromEntries(
+    Object.entries(env).filter(([, v]) => v !== undefined && v !== ""),
+  );
+  const parsed = Env.safeParse(clean);
+  if (!parsed.success) {
+    throw new ConfigError(parsed.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`));
+  }
+  const e = parsed.data;
+  const problems: string[] = [];
+  const production = e.NODE_ENV === "production";
+  const realDb = e.DATABASE_URL !== undefined;
+  const testHooks = e.BB_TEST_HOOKS === "1" && !realDb;
+
+  // SESSION_SECRET: required with a real database, and in production mode
+  // except for the local browser-test setup (test hooks on PGlite).
+  const secretRequired = realDb || (production && !testHooks);
+  let sessionSecret = e.SESSION_SECRET;
+  if (sessionSecret === undefined) {
+    if (secretRequired) problems.push("SESSION_SECRET is required (at least 32 characters)");
+    sessionSecret = DEV_SESSION_SECRET;
+  } else if (sessionSecret.length < 32) {
+    problems.push("SESSION_SECRET must be at least 32 characters");
+  } else if (secretRequired && sessionSecret === DEV_SESSION_SECRET) {
+    problems.push("SESSION_SECRET must not be the development value");
+  }
+
+  // APP_URL: required in production mode, except for the browser-test setup.
+  let appUrl = DEV_APP_URL;
+  if (e.APP_URL) {
+    appUrl = new URL(e.APP_URL).origin;
+  } else if (production && !testHooks) {
+    problems.push("APP_URL is required in production (for example https://app.example.com)");
+  }
+  const url = new URL(appUrl);
+  const secureCookies = url.protocol === "https:";
+  if (!secureCookies && (production || realDb) && !LOOPBACK.has(url.hostname)) {
+    problems.push("APP_URL must be https, except on this machine (127.0.0.1 or localhost)");
+  }
+
+  if (e.RATE_LIMIT_SCALE !== undefined && e.RATE_LIMIT_SCALE > 1 && realDb) {
+    problems.push("RATE_LIMIT_SCALE is only for local tests and cannot be used with DATABASE_URL");
+  }
+
+  if (problems.length > 0) throw new ConfigError(problems);
+
+  return {
+    sessionSecret,
+    db: realDb
+      ? { kind: "pg", url: e.DATABASE_URL! }
+      : { kind: "pglite", dataDir: e.BB_DATA_DIR ?? ".data/pglite" },
+    appUrl: url.origin,
+    secureCookies,
+    emailMode: e.EMAIL_MODE ?? "outbox",
+    testHooks,
+    rateLimitScale: realDb ? 1 : (e.RATE_LIMIT_SCALE ?? 1),
+    production,
+  };
+}
+
+const KEY = Symbol.for("benchbook.config");
+type Holder = { [KEY]?: Config };
+
+/** The settings of this server process, read on first use. */
+export function getConfig(): Config {
+  const g = globalThis as Holder;
+  return (g[KEY] ??= loadConfig(process.env));
+}
+
+/** Tests only: replace the settings (or clear them with undefined). */
+export function setConfigForTests(config: Config | undefined): void {
+  (globalThis as Holder)[KEY] = config;
+}
