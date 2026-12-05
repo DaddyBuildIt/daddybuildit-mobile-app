@@ -11,7 +11,7 @@ React in the core; the hooks are the only React.
 | `store.ts`        | IndexedDB layer. Every failure is `OfflineStoreUnavailable`                        |
 | `outbox.ts`       | `enqueue`, `flush({ userId, shopId, send? })`                                      |
 | `timer.ts`        | `startTimer`, `stopTimer`, `discardTimer`, `addManualEntry`                        |
-| `use-outbox.ts`   | `useOutbox({ userId, shopId })`: waiting, refused, online, sending, `flushNow()`   |
+| `use-outbox.ts`   | `useOutbox({ userId, shopId, canSend? })`: counts, `otherPerson`, `flushNow()`     |
 | `use-timer.ts`    | `useTimer({ userId, shopId })`: running, elapsedMinutes, start, stop, discard      |
 | `changes.ts`      | A tiny in-page signal so hooks notice a change made by another hook                |
 | `kept-jobs.ts`    | Pure: which jobs the phone keeps for the timer page (not closed, not cancelled)    |
@@ -37,6 +37,21 @@ Two people on one phone:
 
 - The outbox and the timer were always kept per `userId` and shop, and `flush`
   and the hooks only touch their own. Nothing of another person is shown or sent.
+- Every item is sent with `X-Benchbook-Person` and `X-Benchbook-Shop` (its own
+  `userId` and `shopId`, from `src/lib/written-by.ts`). When someone else is
+  signed in now, the API answers 409 `other_person` before it does anything
+  else (before an Idempotency-Key is replayed), so an entry can never be logged
+  under another person's sign-in, or refused for good because it reached the
+  wrong shop. The outbox keeps it exactly as it was and stops. Items saved
+  before this rule have the same ids, so they are covered too.
+- The `/timer` page, with signal, shows nothing kept and sends nothing until the
+  server has said who is signed in (`refreshKeptJobs`, asked as the kept
+  person). Someone else or nobody: the profile is forgotten, the entries stay.
+  With no signal (or no answer within 4 seconds) it shows the last signed-in
+  person's timer and saves under their id, but sends nothing
+  (`useOutbox({ canSend: false })`) until the server has said that person is
+  signed in. With no signal nobody can tell who holds the phone; what is saved
+  then is kept as the last signed-in person's, and sent only as theirs.
 - Sign-out never drops unsent time by surprise. `signOutAndForget()` first sends
   what is waiting if there is signal. If entries are still waiting it does
   nothing and answers `{ ok: false, waiting: n }`; the More screen then says
@@ -51,8 +66,13 @@ Two people on one phone:
   deletes nothing.
 - Closed: the `profile` row is replaced when another person opens the app,
   removed on Sign out, on the sign-in page and the goodbye page, and when the
-  server answers 401 or answers for another email. The timer page shows no job,
-  entry or timer for a person it does not hold a profile for.
+  server answers 401 or says someone else is signed in (only that person's row:
+  a page left open for an earlier person never removes the next person's). The
+  timer page shows no job, entry or timer for a person it does not hold a
+  profile for.
+- Sign-out works on the person the screen names (the session's own ids), never
+  on an earlier person whose profile is still kept: their entries are not sent
+  or deleted by someone else's sign-out.
 - Not closed: a person who leaves without signing out (or whose session ends)
   leaves their waiting entries under their id until they sign in again on that
   phone. They are never shown or sent for anyone else. A shop that was deleted
@@ -82,6 +102,7 @@ Oldest first, one at a time, `POST` with `Content-Type: application/json` and
 | 409 with code `idempotency_replay`, `already_exists` or `duplicate`        | sent       | removes the item                                               |
 | no answer, 5xx, 408, 429, or anything not 2xx/4xx                          | try later  | keeps it, counts the try, stops this flush (order holds)       |
 | 401                                                                        | signed out | stops, keeps everything, tries again after sign-in             |
+| 409 with code `other_person` (someone else is signed in now)               | not theirs | stops, keeps everything untouched (no try counted), no backoff |
 | any other 4xx (400, 403, 404, 409 `idempotency_key_reused`, 413, 415, 422) | never      | marks the item `refused` with the server's message, carries on |
 
 Backoff while items wait: 2 seconds, doubling, at most 5 minutes.
@@ -94,6 +115,10 @@ again after 1 second (`BUSY_RETRY_MS`) until they are sent or gone.
 ## The contract the later builder implements
 
 `POST /api/v1/jobs/{jobId}/time-entries` (`auth: "shop"`, `idempotency: "required"`).
+
+Headers: `Idempotency-Key: <clientId>`, and `X-Benchbook-Person: <userId>` and
+`X-Benchbook-Shop: <shopId>` of the person who saved it. The API wrapper
+answers 409 `other_person` when those are not the signed-in person and shop.
 
 Body (all whole numbers and ISO times, JSON):
 

@@ -15,6 +15,11 @@ export interface UseOutbox {
   sending: boolean;
   /** False when this phone would not let us save. */
   storeAvailable: boolean;
+  /**
+   * The last send stopped because someone else is signed in now (409
+   * `other_person`). Nothing was sent or changed; the entries wait for their owner.
+   */
+  otherPerson: boolean;
   flushNow: () => Promise<void>;
   dismissRefused: (id: string) => Promise<void>;
 }
@@ -25,13 +30,26 @@ const isOnline = () => typeof navigator === "undefined" || navigator.onLine !== 
  * For screens: how much is waiting, and the work of sending it. Sends when the
  * screen opens, when the signal returns, when the page comes back to the front,
  * after something is saved, and on a backoff timer while entries wait.
+ *
+ * `canSend: false` (the /timer page, until it knows who is signed in) sends
+ * nothing at all, not even on `flushNow`; it only counts what waits. Turning it
+ * to true sends at once.
  */
-export function useOutbox({ userId, shopId }: { userId: string; shopId: string }): UseOutbox {
+export function useOutbox({
+  userId,
+  shopId,
+  canSend = true,
+}: {
+  userId: string;
+  shopId: string;
+  canSend?: boolean;
+}): UseOutbox {
   const [waiting, setWaiting] = useState(0);
   const [refused, setRefused] = useState<OutboxItem[]>([]);
   const [online, setOnline] = useState(true);
   const [sending, setSending] = useState(false);
   const [storeAvailable, setStoreAvailable] = useState(true);
+  const [otherPerson, setOtherPerson] = useState(false);
   const alive = useRef(true);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const flushRef = useRef<(manual: boolean) => Promise<void>>(async () => {});
@@ -67,7 +85,7 @@ export function useOutbox({ userId, shopId }: { userId: string; shopId: string }
         again = true;
         return;
       }
-      if (!manual && !isOnline()) {
+      if (!canSend || (!manual && !isOnline())) {
         await refresh();
         return;
       }
@@ -78,11 +96,15 @@ export function useOutbox({ userId, shopId }: { userId: string; shopId: string }
       try {
         const result = await flushOutbox({ userId, shopId });
         const items = await refresh();
+        if (alive.current) setOtherPerson(result.stoppedBecause === "other_person");
         // "busy" means another page held the sending turn and may have read its list
         // before our entry was saved. It sent nothing for us, so look again soon.
         const busyWithWaiting =
           result.stoppedBecause === "busy" && (items ?? []).some((i) => i.state === "waiting");
-        tryAgain = (result.kept > 0 && result.stoppedBecause !== "signed_out") || busyWithWaiting;
+        // Signed out, or someone else signed in: sending again changes nothing until that does.
+        const stopped =
+          result.stoppedBecause === "signed_out" || result.stoppedBecause === "other_person";
+        tryAgain = (result.kept > 0 && !stopped) || busyWithWaiting;
         if (tryAgain && alive.current) {
           if (busyWithWaiting) {
             timer.current = setTimeout(() => void run(false), BUSY_RETRY_MS);
@@ -138,7 +160,7 @@ export function useOutbox({ userId, shopId }: { userId: string; shopId: string }
       document.removeEventListener("visibilitychange", onVisible);
       stopListening();
     };
-  }, [userId, shopId, refresh]);
+  }, [userId, shopId, canSend, refresh]);
 
   const flushNow = useCallback(() => flushRef.current(true), []);
 
@@ -154,5 +176,14 @@ export function useOutbox({ userId, shopId }: { userId: string; shopId: string }
     [refresh],
   );
 
-  return { waiting, refused, online, sending, storeAvailable, flushNow, dismissRefused };
+  return {
+    waiting,
+    refused,
+    online,
+    sending,
+    storeAvailable,
+    otherPerson,
+    flushNow,
+    dismissRefused,
+  };
 }

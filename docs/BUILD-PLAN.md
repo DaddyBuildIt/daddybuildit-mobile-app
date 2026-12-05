@@ -48,7 +48,10 @@ web address, Stripe) needs his yes, because each costs money or an account.
         of the whole core loop at phone size, from a new shop to a closed job.
         Done on Chromium. Still owed: the WebKit run and a person using a
         screen reader on a real phone (docs/GO-LIVE.md test 8)
-- [ ] 12. Final check by a senior reviewer, and the list of what waits for the owner
+- [x] 12. Final check by a senior reviewer, and the list of what waits for the owner.
+      Done 2026-12-05. Everything it asked for is fixed (migrations 0009 to
+      0012, the shared phone and the timer); the owner's list is
+      docs/GO-LIVE.md
 - [ ] 13. What the numbers tell the maker. The owner said on 2026-12-05 that
       the app must be "much more complete and excellent" in how data is
       collected, processed and made valuable. Plain arithmetic over the shop's
@@ -219,3 +222,11 @@ web address, Stripe) needs his yes, because each costs money or an account.
   new code, with about 24 calls a day. That was possible before with about 120. Before a public release, weigh a check that a person is asking.
 - The quote list still shows a quote whose job was cancelled as approved,
   which is true of the quote. The numbers no longer count it as won.
+- Open, from the senior check: the customer's page still shows the Approve
+  form for a version the maker approved by hand, and approving fails with
+  "not active" while a change to the job is being written.
+- The timer page now waits for the server to say who is signed in before it
+  sends anything: 4 seconds with no answer counts as no signal, and it asks
+  again every 30 seconds. With no signal it trusts the last person signed in
+  on the phone for showing and saving, and sends only as that person. Watch
+  how the wait feels on a real phone with a weak signal.

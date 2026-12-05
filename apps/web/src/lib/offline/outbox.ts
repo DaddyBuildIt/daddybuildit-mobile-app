@@ -7,7 +7,11 @@ import { addItem, listItems, updateItem, removeItem } from "./store";
 export type Send = (item: OutboxItem) => Promise<SendResult>;
 
 export const sendWithApi: Send = async (item) => {
-  const result = await apiPost<unknown>(item.path, item.body, { idempotencyKey: item.id });
+  // Every item says whose it is, so the server can refuse it under anyone else's sign-in.
+  const result = await apiPost<unknown>(item.path, item.body, {
+    idempotencyKey: item.id,
+    writtenBy: { userId: item.userId, shopId: item.shopId },
+  });
   if (result.ok) return { kind: "response", status: result.status };
   // api-client answers status 0 when there was no answer at all.
   if (result.status === 0) return { kind: "network" };
@@ -61,7 +65,8 @@ export interface FlushResult {
   kept: number;
   /** Newly refused by the server in this flush. */
   refused: number;
-  stoppedBecause: "done" | "offline" | "server" | "signed_out" | "busy";
+  /** "other_person": someone else is signed in now; nothing was changed or counted. */
+  stoppedBecause: "done" | "offline" | "server" | "signed_out" | "other_person" | "busy";
 }
 
 let flushing = false;
@@ -122,8 +127,8 @@ async function run({
       sent++;
       continue;
     }
-    if (decision.action === "signed_out") {
-      stoppedBecause = "signed_out";
+    if (decision.action === "signed_out" || decision.action === "other_person") {
+      stoppedBecause = decision.action;
       break;
     }
     const tried = { ...item, attempts: item.attempts + 1, lastTriedAt: Date.now() };

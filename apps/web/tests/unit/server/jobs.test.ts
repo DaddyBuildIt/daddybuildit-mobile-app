@@ -787,6 +787,113 @@ describe("logging time", () => {
   });
 });
 
+describe("an entry saved on a shared phone says whose it is", () => {
+  // The phone's outbox sends who saved each entry (X-Benchbook-Person and X-Benchbook-Shop).
+  // Someone else signed in now must never have it logged as theirs, or refused for good.
+  const userId = async (email: string) =>
+    (await db.query<{ id: string }>("select id from app.users where email = $1", [email])).rows[0]!
+      .id;
+  const writtenBy = async (email: string, shopId = shopA) => ({
+    "x-benchbook-person": await userId(email),
+    "x-benchbook-shop": shopId,
+  });
+  const withKey = (body: Record<string, unknown>, more: Record<string, string>) => ({
+    "idempotency-key": String(body.clientId),
+    ...more,
+  });
+  const OTHER = {
+    code: "other_person",
+    message:
+      "This was saved on this phone by someone else. It stays on the phone until they sign in.",
+  };
+
+  it("refuses it under another person of the same shop, logs nothing, and takes it from its owner", async () => {
+    const { jobId } = await aJob();
+    const body = typed("Design", 25);
+    const alder = await writtenBy("alder.jobs@example.com");
+    const asRowan = await logTime(member, jobId, body, withKey(body, alder));
+    expect(asRowan.status).toBe(409);
+    expect((await json(asRowan)).error).toEqual(OTHER);
+    expect(await count("app.time_entries where client_id = $1", [body.clientId])).toBe(0);
+    expect(await count("app.idempotency_keys where key = $1", [String(body.clientId)])).toBe(0);
+
+    const asAlder = await logTime(a, jobId, body, withKey(body, alder));
+    expect(asAlder.status).toBe(201);
+    const who = await db.query<{ email: string }>(
+      "select u.email from app.time_entries t join app.users u on u.id = t.logged_by where t.client_id = $1",
+      [body.clientId],
+    );
+    expect(who.rows.map((r) => r.email)).toEqual(["alder.jobs@example.com"]);
+  });
+
+  it("checks whose it is before replaying a stored key, so a resend under someone else stays waiting", async () => {
+    const { jobId } = await aJob();
+    const body = typed("Design", 20);
+    const alder = await writtenBy("alder.jobs@example.com");
+    expect((await logTime(a, jobId, body, withKey(body, alder))).status).toBe(201);
+    // The answer was lost on the phone; someone else signed in before it was sent again.
+    const again = await logTime(member, jobId, body, withKey(body, alder));
+    expect(again.status).toBe(409);
+    expect((await json(again)).error.code).toBe("other_person");
+    // Its owner's resend is still the first answer, exactly once.
+    const owner = await logTime(a, jobId, body, withKey(body, alder));
+    expect(owner.status).toBe(201);
+    expect(owner.headers.get("idempotent-replayed")).toBe("true");
+    expect(await count("app.time_entries where client_id = $1", [body.clientId])).toBe(1);
+  });
+
+  it("refuses it under a person of another shop with the same code, not a 404 that would drop it", async () => {
+    const { jobId } = await aJob();
+    const body = typed("Design", 10);
+    const res = await logTime(
+      b,
+      jobId,
+      body,
+      withKey(body, await writtenBy("alder.jobs@example.com")),
+    );
+    expect(res.status).toBe(409);
+    expect((await json(res)).error).toEqual(OTHER);
+  });
+
+  it("refuses it when it was saved for another shop than the signed-in person's", async () => {
+    const { jobId } = await aJob();
+    const body = typed("Design", 10);
+    const elsewhere = await writtenBy("alder.jobs@example.com", newId());
+    const res = await logTime(a, jobId, body, withKey(body, elsewhere));
+    expect(res.status).toBe(409);
+    expect((await json(res)).error.code).toBe("other_person");
+    expect(await count("app.time_entries where client_id = $1", [body.clientId])).toBe(0);
+  });
+
+  it("takes an entry saved before phones said whose it was, as before", async () => {
+    const { jobId } = await aJob();
+    const res = await logTime(member, jobId, typed("Design", 5));
+    expect(res.status).toBe(201);
+  });
+
+  it("still answers 401 first when nobody is signed in", async () => {
+    const { jobId } = await aJob();
+    const body = typed("Design", 5);
+    const res = await call(timeRoute, `/api/v1/jobs/${jobId}/time-entries`, {
+      params: ctx(jobId),
+      body,
+      headers: withKey(body, await writtenBy("alder.jobs@example.com")),
+    });
+    expect(res.status).toBe(401);
+  });
+
+  it("the job list answers only the person it was asked for", async () => {
+    const alder = await writtenBy("alder.jobs@example.com");
+    const mine = await call(listJobsRoute, "/api/v1/jobs", { token: a, headers: alder });
+    expect(mine.status).toBe(200);
+    const theirs = await call(listJobsRoute, "/api/v1/jobs", { token: member, headers: alder });
+    expect(theirs.status).toBe(409);
+    expect((await json(theirs)).error).toEqual(OTHER);
+    const otherShop = await call(listJobsRoute, "/api/v1/jobs", { token: b, headers: alder });
+    expect(otherShop.status).toBe(409);
+  });
+});
+
 describe("fixing an entry", () => {
   const entryIdOf = async (clientId: string) =>
     (

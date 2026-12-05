@@ -7,6 +7,7 @@ import { cookieName } from "./auth";
 import { getConfig } from "./config";
 import { isRefused, planSettings } from "./plan";
 import { PLAN_LIMIT_CODE, PLAN_LIMIT_MESSAGE, type GatedAction } from "@/lib/plan";
+import { OTHER_PERSON, OTHER_PERSON_MESSAGE, writtenByOther } from "@/lib/written-by";
 import { resolveShop, resolveUser, type ShopContext, type UserContext } from "./context";
 import { getDb } from "./db";
 import { clientAddress } from "./client-address";
@@ -175,6 +176,8 @@ export function dbErrorToApi(error: unknown): ApiError | null {
 }
 
 const signedOut = () => new ApiError(401, "signed_out", "Please sign in again.");
+/** A call saved on the phone for someone else (src/lib/written-by.ts). Checked before anything else runs. */
+const otherPerson = () => new ApiError(409, OTHER_PERSON, OTHER_PERSON_MESSAGE);
 
 function json(status: number, body: unknown, extra: [string, string][] = []): Response {
   const headers = new Headers(extra);
@@ -462,6 +465,7 @@ function define<
         userCtx = await resolveUser(token);
         if (!userCtx) throw signedOut();
         await limit(`user:${userCtx.user.id}`, RULES.perUser);
+        if (writtenByOther(req.headers, { userId: userCtx.user.id })) throw otherPerson();
       }
 
       // Body, query and params, parsed before anything uses them.
@@ -500,6 +504,7 @@ function define<
       } else {
         const db = await getDb();
         const shop = await resolveShop(userCtx!, { db });
+        if (writtenByOther(req.headers, { shopId: shop?.shop.id ?? null })) throw otherPerson();
         if (!shop) {
           throw new ApiError(409, "no_shop", "Set up your shop first.");
         }

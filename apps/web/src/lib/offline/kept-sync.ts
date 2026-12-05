@@ -1,4 +1,5 @@
 import { apiGet, apiPost } from "@/lib/api-client";
+import { OTHER_PERSON } from "@/lib/written-by";
 import { keepableJobs } from "./kept-jobs";
 import { flush } from "./outbox";
 import { forgetWorkerCopies } from "./register-worker";
@@ -11,19 +12,35 @@ import { deletePersonData, forgetProfile, getProfile, listItems, saveProfile } f
  * simply has less to show.
  */
 
-export type RefreshOutcome = "saved" | "signed_out" | "no_signal" | "failed";
+export type RefreshOutcome = "saved" | "signed_out" | "other_person" | "no_signal" | "failed";
 
-/** With signal: reads the job list and saves it for this person. A sign-out answer forgets everything. */
+/**
+ * With signal: reads the job list and saves it for this person. The request
+ * says who it is for, so the answer is this person's list or a refusal, never
+ * someone else's list. It is also how a page learns, in one step, that this
+ * person is the one signed in ("saved").
+ *
+ * - 401: nobody is signed in. The kept profile is forgotten ("signed_out").
+ * - Someone else is signed in (409 `other_person`), or this person has no shop
+ *   now (409 `no_shop`): this person's profile is forgotten, and only theirs
+ *   ("other_person"). Their waiting entries and timer stay on the phone.
+ */
 export async function refreshKeptJobs(person: {
   userId: string;
   shopId: string;
   email: string;
 }): Promise<RefreshOutcome> {
-  const res = await apiGet<unknown>("/api/v1/jobs");
+  const res = await apiGet<unknown>("/api/v1/jobs", {
+    writtenBy: { userId: person.userId, shopId: person.shopId },
+  });
   if (!res.ok) {
     if (res.status === 401) {
       await forgetProfile().catch(() => {});
       return "signed_out";
+    }
+    if (res.status === 409 && (res.error.code === OTHER_PERSON || res.error.code === "no_shop")) {
+      await forgetProfile({ userId: person.userId, shopId: person.shopId }).catch(() => {});
+      return "other_person";
     }
     return res.status === 0 ? "no_signal" : "failed";
   }
@@ -56,6 +73,11 @@ export type SignOutResult =
  *   waiting entries and running timer as well.
  *
  * A failed sign-out forgets nothing.
+ *
+ * `person` is who is signed out (the signed-in screens pass the session's own
+ * ids). It always wins over the profile kept on the phone, which can still be
+ * an earlier person's: their entries are never sent or deleted here. The kept
+ * profile is used only when no person is given.
  */
 export async function signOutAndForget(
   options: { deleteWaiting?: boolean; person?: { userId: string; shopId: string } } = {},
@@ -63,7 +85,7 @@ export async function signOutAndForget(
   let person = options.person ?? null;
   let waiting = 0;
   try {
-    const kept = await getProfile();
+    const kept = person ? null : await getProfile();
     if (kept) person = { userId: kept.userId, shopId: kept.shopId };
     if (person && !options.deleteWaiting) {
       await flush(person);

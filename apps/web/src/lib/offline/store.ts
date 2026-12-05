@@ -313,10 +313,25 @@ export async function saveProfile(profile: KeptProfile): Promise<void> {
   notifyOutboxChanged();
 }
 
-/** Sign-out: the phone forgets who it was and the job list. Waiting entries stay, under their owner's id. */
-export async function forgetProfile(): Promise<void> {
+/**
+ * Sign-out: the phone forgets who it was and the job list. Waiting entries
+ * stay, under their owner's id. With `only`, the row is removed only if it is
+ * that person's in that shop (a page that learns its person is no longer
+ * signed in must not remove the next person's row).
+ */
+export async function forgetProfile(only?: { userId: string; shopId: string }): Promise<void> {
   await inTransaction<void>([PROFILE], "readwrite", (tx) => {
-    tx.objectStore(PROFILE).delete(PROFILE_KEY);
+    const store = tx.objectStore(PROFILE);
+    if (!only) {
+      store.delete(PROFILE_KEY);
+      return;
+    }
+    request(store.get(PROFILE_KEY), (row) => {
+      const kept = row as KeptProfile | undefined;
+      if (kept && kept.userId === only.userId && kept.shopId === only.shopId) {
+        store.delete(PROFILE_KEY);
+      }
+    });
   });
   notifyOutboxChanged();
 }

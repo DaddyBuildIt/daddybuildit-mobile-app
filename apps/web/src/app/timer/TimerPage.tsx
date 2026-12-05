@@ -1,11 +1,10 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button, ButtonLink, Card, NumberInput, Notice, Select, SyncNote } from "@/ui";
-import { apiGet } from "@/lib/api-client";
 import { MAX_ENTRY_MINUTES } from "@/lib/jobs";
 import { cleanKeptJobs } from "@/lib/offline/kept-jobs";
-import { forgetThisPerson, refreshKeptJobs } from "@/lib/offline/kept-sync";
+import { refreshKeptJobs } from "@/lib/offline/kept-sync";
 import { NoSignalCard } from "@/lib/offline/NoSignalCard";
 import { onOutboxChange } from "@/lib/offline/changes";
 import { registerTimerWorker } from "@/lib/offline/register-worker";
@@ -19,79 +18,210 @@ import { formatMinutes } from "@/lib/quotes";
 /** Who is signed in right now, as far as we could tell. "unknown" is: no signal, or not asked yet. */
 type Session = "unknown" | "signed_in" | "signed_out";
 
+/**
+ * What the page shows. "kept" is the person this phone keeps; `confirmed` is
+ * true only once the server said that person is the one signed in now, and
+ * only then is anything sent.
+ */
+type View =
+  | { kind: "looking" }
+  | { kind: "checking" }
+  | { kind: "nothing"; session: Session }
+  | { kind: "kept"; profile: KeptProfile; confirmed: boolean };
+
+/** With signal, how long the page waits for the server before it shows the kept timer anyway (sending still waits). */
+export const CHECK_WAIT_MS = 4_000;
+/** A check with no answer after this long counts as no signal. */
+const GIVE_UP_FACTOR = 5;
+/** While the server has not said who is signed in, ask again this often (with signal). */
+export const RECHECK_EVERY_MS = 30_000;
+/** Coming back to the front asks again, at most this often once confirmed. */
+const VISIBLE_GAP_MS = 30_000;
+
 const isOnline = () => typeof navigator === "undefined" || navigator.onLine !== false;
+const sameOwner = (a: KeptProfile, b: KeptProfile) =>
+  a.userId === b.userId && a.shopId === b.shopId;
+
+async function readKept(): Promise<KeptProfile | null> {
+  try {
+    const kept = await getProfile();
+    return kept ? { ...kept, jobs: cleanKeptJobs(kept.jobs) } : null;
+  } catch {
+    return null;
+  }
+}
 
 /**
  * The page holds no personal data. It reads what this phone keeps for the
- * signed-in person (who they are and the jobs they can time), and with signal
- * it checks that person is still the one signed in. With nothing kept, or after
- * sign-out, it says so and offers sign-in.
+ * last signed-in person (who they are and the jobs they can time).
+ *
+ * With signal, nothing kept is shown and nothing is sent until the server has
+ * said who is signed in (`GET /api/v1/jobs`, sent as the kept person; see
+ * `refreshKeptJobs`). The same person: their timer, and their entries are
+ * sent. Someone else, or nobody: the kept profile is forgotten and the page
+ * says so; that person's waiting entries and timer stay on the phone under
+ * their own id, for them.
+ *
+ * With no signal (or no answer within `checkWaitMs`) the page cannot ask, so
+ * it shows the last signed-in person's timer, as before, and saves under their
+ * id, but sends nothing until the server has said that person is signed in.
  */
-export function TimerPage() {
-  const [profile, setProfile] = useState<KeptProfile | null>(null);
-  const [looked, setLooked] = useState(false);
-  const [session, setSession] = useState<Session>("unknown");
-
-  const load = useCallback(async () => {
-    try {
-      const kept = await getProfile();
-      setProfile(kept ? { ...kept, jobs: cleanKeptJobs(kept.jobs) } : null);
-    } catch {
-      setProfile(null);
-    }
-    setLooked(true);
-  }, []);
+export function TimerPage({ checkWaitMs = CHECK_WAIT_MS }: { checkWaitMs?: number }) {
+  const [view, setView] = useState<View>({ kind: "looking" });
+  const recheckRef = useRef<() => void>(() => {});
+  const recheck = useCallback(() => recheckRef.current(), []);
 
   useEffect(() => {
     let alive = true;
-    const check = async () => {
-      if (!isOnline()) return;
-      // With nothing kept on this phone there is nothing to check (and nothing to show).
-      const kept = await getProfile().catch(() => null);
-      if (!kept) return;
-      const me = await apiGet<{ user: { email: string } }>("/api/v1/me");
+    let current: View = { kind: "looking" };
+    let running = false;
+    let again = false;
+    let lastAnswer = Number.NEGATIVE_INFINITY;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+
+    const put = (next: View) => {
       if (!alive) return;
-      if (me.ok) {
-        setSession("signed_in");
-        if (kept.email !== me.data.user.email) {
-          // Someone else is signed in now: nothing of the earlier person is shown.
-          await forgetThisPerson();
-        } else {
-          await refreshKeptJobs({ userId: kept.userId, shopId: kept.shopId, email: kept.email });
+      current = next;
+      setView(next);
+    };
+    const shown = () => (current.kind === "kept" ? current.profile : null);
+    // Shows the kept person with no word from the server. A page already confirmed for them stays so.
+    const showUnchecked = (kept: KeptProfile) => {
+      const was = shown();
+      const confirmed =
+        was !== null && sameOwner(was, kept) && current.kind === "kept" ? current.confirmed : false;
+      put({ kind: "kept", profile: kept, confirmed });
+    };
+    const clearRetry = () => {
+      if (retry) clearTimeout(retry);
+      retry = null;
+    };
+
+    const check = async (): Promise<void> => {
+      if (!alive) return;
+      if (running) {
+        again = true;
+        return;
+      }
+      running = true;
+      clearRetry();
+      try {
+        const kept = await readKept();
+        if (!alive) return;
+        if (!kept) {
+          if (current.kind !== "nothing") put({ kind: "nothing", session: "unknown" });
+          return;
         }
-      } else if (me.status === 401) {
-        setSession("signed_out");
-        await forgetThisPerson();
+        if (!isOnline()) {
+          showUnchecked(kept);
+          return;
+        }
+        // With signal: nothing kept is shown (unless this same person is already on screen)
+        // and nothing is sent until the server answers.
+        const was = shown();
+        if (!was || !sameOwner(was, kept)) put({ kind: "checking" });
+        const showAnyway = setTimeout(() => {
+          if (alive && current.kind === "checking") showUnchecked(kept);
+        }, checkWaitMs);
+        let giveUp: ReturnType<typeof setTimeout> | undefined;
+        const outcome = await Promise.race([
+          refreshKeptJobs(kept),
+          new Promise<"no_answer">((resolve) => {
+            giveUp = setTimeout(() => resolve("no_answer"), checkWaitMs * GIVE_UP_FACTOR);
+          }),
+        ]);
+        clearTimeout(showAnyway);
+        clearTimeout(giveUp);
+        if (!alive) return;
+        if (outcome === "saved") {
+          lastAnswer = Date.now();
+          const fresh = await readKept();
+          if (!alive) return;
+          if (fresh && sameOwner(fresh, kept)) {
+            put({ kind: "kept", profile: fresh, confirmed: true });
+          } else {
+            // The phone changed hands while we asked: look again.
+            again = true;
+          }
+        } else if (outcome === "other_person") {
+          // Someone else is signed in: the kept person was forgotten (only them).
+          lastAnswer = Date.now();
+          put({ kind: "nothing", session: "signed_in" });
+        } else if (outcome === "signed_out") {
+          lastAnswer = Date.now();
+          put({ kind: "nothing", session: "signed_out" });
+        } else {
+          // No answer: as with no signal. Ask again later.
+          showUnchecked(kept);
+          if (current.kind === "kept" && !current.confirmed && isOnline()) {
+            retry = setTimeout(() => void check(), RECHECK_EVERY_MS);
+          }
+        }
+      } finally {
+        running = false;
+        if (alive && again) {
+          again = false;
+          void check();
+        }
       }
     };
-    void Promise.resolve().then(async () => {
-      await load();
-      void registerTimerWorker();
-      await check();
-      if (alive) await load();
-    });
-    const onOnline = () =>
-      void check().then(() => {
-        if (alive) void load();
-      });
+    recheckRef.current = () => void check();
+
+    // Another tab saved or forgot a profile, or an entry changed: keep the screen in step.
+    const onChange = async () => {
+      const kept = await readKept();
+      if (!alive) return;
+      const was = shown();
+      if (!kept) {
+        if (current.kind === "kept") put({ kind: "nothing", session: "unknown" });
+        return;
+      }
+      if (was && sameOwner(was, kept) && current.kind === "kept") {
+        put({ ...current, profile: kept });
+      } else if (current.kind !== "checking") {
+        void check();
+      }
+    };
+    const onOnline = () => void check();
+    const onVisible = () => {
+      if (document.visibilityState !== "visible") return;
+      const confirmed = current.kind === "kept" && current.confirmed;
+      if (!confirmed || Date.now() - lastAnswer >= VISIBLE_GAP_MS) void check();
+    };
+
+    void registerTimerWorker();
+    void check();
     window.addEventListener("online", onOnline);
-    const stopListening = onOutboxChange(() => void load());
+    document.addEventListener("visibilitychange", onVisible);
+    const stopListening = onOutboxChange(() => void onChange());
     return () => {
       alive = false;
+      clearRetry();
+      recheckRef.current = () => {};
       window.removeEventListener("online", onOnline);
+      document.removeEventListener("visibilitychange", onVisible);
       stopListening();
     };
-  }, [load]);
+  }, [checkWaitMs]);
 
-  if (!looked) {
+  if (view.kind === "looking" || view.kind === "checking") {
     return (
       <p className="bb-help" role="status">
-        Looking at what is saved on this phone.
+        {view.kind === "looking"
+          ? "Looking at what is saved on this phone."
+          : "Checking who is signed in on this phone."}
       </p>
     );
   }
-  if (!profile) return <NothingKept session={session} />;
-  return <Kept profile={profile} />;
+  if (view.kind === "nothing") return <NothingKept session={view.session} />;
+  return (
+    <Kept
+      key={`${view.profile.userId}:${view.profile.shopId}`}
+      profile={view.profile}
+      canSend={view.confirmed}
+      onOtherPerson={recheck}
+    />
+  );
 }
 
 function NothingKept({ session }: { session: Session }) {
@@ -129,10 +259,24 @@ function NothingKept({ session }: { session: Session }) {
   );
 }
 
-function Kept({ profile }: { profile: KeptProfile }) {
+function Kept({
+  profile,
+  canSend,
+  onOtherPerson,
+}: {
+  profile: KeptProfile;
+  /** True once the server said this person is the one signed in. Until then nothing is sent. */
+  canSend: boolean;
+  onOtherPerson: () => void;
+}) {
   const { userId, shopId, jobs } = profile;
   const timer = useTimer({ userId, shopId });
-  const outbox = useOutbox({ userId, shopId });
+  const outbox = useOutbox({ userId, shopId, canSend });
+  const otherPerson = outbox.otherPerson;
+  // The server refused to take this person's entries: someone else is signed in now. Look again.
+  useEffect(() => {
+    if (otherPerson) onOtherPerson();
+  }, [otherPerson, onOtherPerson]);
   const [chosenJob, setChosenJob] = useState(jobs[0]?.id ?? "");
   const job = jobs.find((j) => j.id === chosenJob) ?? jobs[0];
   const [chosenStage, setChosenStage] = useState("");
@@ -238,6 +382,11 @@ function Kept({ profile }: { profile: KeptProfile }) {
         <Notice tone="warning">
           No signal. You can still time a job here. Your time is saved on this phone and sent when
           the signal returns.
+        </Notice>
+      ) : !canSend ? (
+        <Notice tone="info">
+          We could not check who is signed in, so your time waits on this phone. It is sent once we
+          can check.
         </Notice>
       ) : null}
       {problem ? <Notice tone="error">{problem}</Notice> : null}

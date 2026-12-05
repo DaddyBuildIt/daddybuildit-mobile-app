@@ -281,3 +281,44 @@ describe("useOutbox when another page is sending", () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 });
+
+describe("useOutbox before the page knows who is signed in", () => {
+  it("sends nothing while it may not send, not even when asked to, then sends once when it may", async () => {
+    await enqueue(body(1));
+    let canSend = false;
+    const { result, rerender } = renderHook(() => useOutbox({ ...ME, canSend }));
+    await waitFor(() => expect(result.current.waiting).toBe(1));
+    await act(async () => {
+      await result.current.flushNow();
+    });
+    window.dispatchEvent(new Event("online"));
+    await act(async () => new Promise((resolve) => setTimeout(resolve, 50)));
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    canSend = true;
+    rerender();
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(result.current.waiting).toBe(0));
+  });
+
+  it("says so, keeps the entries and does not keep trying when someone else is signed in", async () => {
+    fetchMock.mockImplementation(
+      async () =>
+        new Response(
+          JSON.stringify({ error: { code: "other_person", message: "Someone else's." } }),
+          { status: 409 },
+        ),
+    );
+    await enqueue(body(1));
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const { result } = renderHook(() => useOutbox(ME));
+    await vi.waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(result.current.otherPerson).toBe(true));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10 * 60_000);
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(result.current.waiting).toBe(1);
+    expect(result.current.refused).toEqual([]);
+  });
+});

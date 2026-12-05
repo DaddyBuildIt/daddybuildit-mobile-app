@@ -55,6 +55,37 @@ describe("what the phone keeps for the timer page", () => {
     expect(JSON.stringify(next)).not.toContain("A's table");
   });
 
+  it("asks for the job list as the kept person, and keeps nothing of another person's", async () => {
+    await saveProfile({ ...A, jobs: [{ id: "j", title: "T", stages: ["Work"] }], savedAt: 1 });
+    fetchMock.mockResolvedValueOnce(
+      answer(409, { error: { code: "other_person", message: "Someone else's." } }),
+    );
+    expect(await refreshKeptJobs(A)).toBe("other_person");
+    const [, init] = fetchMock.mock.calls[0] as [string, RequestInit];
+    expect(init.headers).toMatchObject({
+      "X-Benchbook-Person": "user-a",
+      "X-Benchbook-Shop": "shop-1",
+    });
+    expect(await getProfile()).toBeNull();
+
+    // A person with no shop now (409 no_shop) is not the kept person in that shop either.
+    await saveProfile({ ...A, jobs: [], savedAt: 1 });
+    fetchMock.mockResolvedValueOnce(
+      answer(409, { error: { code: "no_shop", message: "Set up your shop first." } }),
+    );
+    expect(await refreshKeptJobs(A)).toBe("other_person");
+    expect(await getProfile()).toBeNull();
+  });
+
+  it("a page left open for an earlier person never removes the next person's profile", async () => {
+    await saveProfile({ ...B, jobs: [], savedAt: 1 });
+    fetchMock.mockResolvedValueOnce(
+      answer(409, { error: { code: "other_person", message: "Someone else's." } }),
+    );
+    expect(await refreshKeptJobs(A)).toBe("other_person");
+    expect((await getProfile())!.userId).toBe("user-b");
+  });
+
   it("forgets everything when the server says signed out", async () => {
     await saveProfile({ ...A, jobs: [], savedAt: 1 });
     fetchMock.mockResolvedValueOnce(answer(401, { error: { code: "signed_out", message: "x" } }));
@@ -156,6 +187,22 @@ describe("what the phone keeps for the timer page", () => {
       const person = { userId: "user-a", shopId: "shop-1" };
       expect(await signOutAndForget({ deleteWaiting: true, person })).toEqual({ ok: true });
       expect(await listItems(person)).toEqual([]);
+    });
+
+    it("the person signing out is the one the screen names, never an earlier person still kept", async () => {
+      // A left without signing out; B is signed in and signs out before B's list was saved.
+      await saveProfile({ ...A, jobs: [], savedAt: 1 });
+      await waitingEntry("user-a", "shop-1");
+      fetchMock.mockResolvedValue(answer(200, { signedOut: true }));
+      const b = { userId: "user-b", shopId: "shop-2" };
+      expect(await signOutAndForget({ deleteWaiting: true, person: b })).toEqual({ ok: true });
+      expect(await listItems({ userId: "user-a", shopId: "shop-1" })).toHaveLength(1);
+      // And without deleting, nothing of A's is sent under B's sign-in.
+      fetchMock.mockClear();
+      await saveProfile({ ...A, jobs: [], savedAt: 1 });
+      expect(await signOutAndForget({ person: b })).toEqual({ ok: true });
+      expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/auth/sign-out"]);
+      expect(await listItems({ userId: "user-a", shopId: "shop-1" })).toHaveLength(1);
     });
 
     it("a second person on the same phone finds nothing of the first person's, and sends nothing of it", async () => {

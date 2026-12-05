@@ -6,6 +6,13 @@ import {
   minutesBetween,
   nextDelayMs,
 } from "@/lib/offline/outbox-logic";
+import {
+  OTHER_PERSON,
+  PERSON_HEADER,
+  SHOP_HEADER,
+  writtenByHeaders,
+  writtenByOther,
+} from "@/lib/written-by";
 
 const answer = (status: number, error?: { code?: string; message?: string }) =>
   decide({ kind: "response", status, error });
@@ -42,6 +49,13 @@ describe("decide", () => {
     expect(answer(400, { code: "bad", message: "   " })).toMatchObject({
       refusal: { code: "bad", message: "The server would not take this entry." },
     });
+  });
+  it("stops and keeps everything when the server says someone else is signed in", () => {
+    expect(answer(409, { code: OTHER_PERSON, message: "Someone else's." })).toEqual({
+      action: "other_person",
+    });
+    // Only a 409 with that code: the same code on another status is an ordinary refusal.
+    expect(answer(400, { code: OTHER_PERSON, message: "No." }).action).toBe("refuse");
   });
   it("counts a 409 that says we already have it as sent", () => {
     for (const code of ["idempotency_replay", "already_exists", "duplicate"]) {
@@ -116,5 +130,28 @@ describe("small checks", () => {
     ]) {
       expect(isApiPath(bad)).toBe(false);
     }
+  });
+});
+
+describe("whose a call is (written-by.ts)", () => {
+  const headers = (h: Record<string, string>) => new Headers(h);
+  const mine = writtenByHeaders({ userId: "user-a", shopId: "shop-1" });
+
+  it("names the person and the shop", () => {
+    expect(mine).toEqual({ [PERSON_HEADER]: "user-a", [SHOP_HEADER]: "shop-1" });
+  });
+  it("is someone else's only when it says so and that is not who is signed in", () => {
+    expect(writtenByOther(headers(mine), { userId: "user-a" })).toBe(false);
+    expect(writtenByOther(headers(mine), { userId: "user-b" })).toBe(true);
+    expect(writtenByOther(headers(mine), { shopId: "shop-1" })).toBe(false);
+    expect(writtenByOther(headers(mine), { shopId: "shop-2" })).toBe(true);
+  });
+  it("a call written for a shop is someone else's when the person signed in has no shop", () => {
+    expect(writtenByOther(headers(mine), { shopId: null })).toBe(true);
+  });
+  it("does not check a call that does not say (an entry saved before this rule, any other call)", () => {
+    expect(writtenByOther(headers({}), { userId: "user-b" })).toBe(false);
+    expect(writtenByOther(headers({}), { shopId: null })).toBe(false);
+    expect(writtenByOther(headers({ [PERSON_HEADER]: "  " }), { userId: "user-b" })).toBe(false);
   });
 });
