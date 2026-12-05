@@ -18,7 +18,7 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [x] 2. `packages/db`: migrations, row security, access layer, tests
 - [x] 3. `apps/web` shell: Next.js, look and feel, checks, phone-size browser tests
 - [x] 4. Phone prototype: the core loop for one shop, published as a private artifact
-- [ ] 5. Sign-in (emailed one-time code), shops and members, request context
+- [x] 5. Sign-in (emailed one-time code), shops and members, request context
 - [ ] 6. Shop rate, kinds of job, customers
 - [ ] 7. Quotes: builder, versions, send, the customer's page, approval
 - [ ] 8. Jobs: timer with no signal, time entries, expenses, deposit marked, change orders
@@ -32,3 +32,22 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - Checks run on this machine. GitHub Actions minutes are kept for the shop.
 - Each slice lands after the main chat has merged it and run every check again
   on this machine.
+- Browser tests: run `npm run test:e2e` from the root (trace is already off in
+  the configs; `-- --trace off` from the root is swallowed by npm). If port
+  3200 is taken, set `BB_E2E_PORT`.
+
+## Still to settle before going live (found while building)
+
+- `createPgDb` has never run against a real Postgres server. Try it on a
+  throwaway Postgres 16 first.
+- The sign-in code sits in plain text in the mail outbox. That must change
+  when a real email sender is wired.
+- Rate limits are counted in memory, per server process. They need a shared
+  store before the app runs on more than one server.
+- Old idempotency keys are never removed.
+- A wrong sign-in code says how many tries are left only when a live code
+  exists, which reveals that a code was asked for in the last 10 minutes.
+- The browser tests run in Chromium only. An iPhone (WebKit) run is still owed.
+- The content policy still allows inline scripts.
+- `packages/db/src/migrate.ts` finds its folder in a way the web build cannot
+  bundle; a small build-time loader in `apps/web/scripts` works around it.

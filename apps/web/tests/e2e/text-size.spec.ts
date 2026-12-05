@@ -1,25 +1,16 @@
-import { expect, test, type Page } from "@playwright/test";
-import { expectNoSidewaysScroll, ROUTES, settle } from "./support";
-
-async function doubleText(page: Page) {
-  await page.addStyleTag({ content: "html { font-size: 200% !important; }" });
-  await page.evaluate(() => document.fonts.ready);
-}
-
-/** Nothing inside the element may be wider than the element, which would cut it off or spill out. */
-async function expectNotCutOff(page: Page, selector: string) {
-  const bad = await page.evaluate((sel) => {
-    const out: string[] = [];
-    document.querySelectorAll<HTMLElement>(sel).forEach((el) => {
-      if (el.scrollWidth > el.clientWidth + 1) out.push(`${el.textContent?.trim()} is cut off`);
-    });
-    return out;
-  }, selector);
-  expect(bad).toEqual([]);
-}
+import {
+  doubleText,
+  expect,
+  expectNoSidewaysScroll,
+  expectNotCutOff,
+  test,
+  ROUTES,
+  settle,
+} from "./support";
 
 for (const route of ROUTES) {
-  test(`${route.path} works at 200% text size`, async ({ page }) => {
+  test(`${route.path} works at 200% text size`, async ({ page, as }) => {
+    await as(route.as);
     await page.goto(route.path);
     await settle(page);
     await doubleText(page);
@@ -34,7 +25,8 @@ for (const route of ROUTES) {
   });
 }
 
-test("the tab bar at 200% keeps every tab whole and apart", async ({ page }) => {
+test("the tab bar at 200% keeps every tab whole and apart", async ({ page, as }) => {
+  await as("member");
   await page.goto("/app");
   await settle(page);
   await doubleText(page);

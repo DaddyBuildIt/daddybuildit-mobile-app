@@ -1,8 +1,8 @@
-import { expect, test } from "@playwright/test";
-import { ROUTES, settle, watchProblems } from "./support";
+import { expect, test, ROUTES, settle, watchProblems } from "./support";
 
 for (const route of ROUTES) {
-  test(`${route.path} loads with no errors`, async ({ page }) => {
+  test(`${route.path} loads with no errors`, async ({ page, as }) => {
+    await as(route.as);
     const problems = watchProblems(page);
     const response = await page.goto(route.path);
     expect(response?.status()).toBe(200);

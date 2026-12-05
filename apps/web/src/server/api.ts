@@ -1,0 +1,567 @@
+import "server-only";
+import { canonicalJson, sha256Hex, withUser, type Db } from "@benchbook/db";
+import { z } from "zod";
+import { readCookie } from "@/lib/session-cookie";
+import { cookieName } from "./auth";
+import { getConfig } from "./config";
+import { resolveShop, resolveUser, type ShopContext, type UserContext } from "./context";
+import { getDb } from "./db";
+import { getRateLimiter, RULES, scaled, type Rule } from "./rate-limit";
+
+/**
+ * The one wrapper every API route uses. A route is a schema and a function:
+ *
+ *   export const POST = api.post({
+ *     auth: "shop",
+ *     body: z.object({ name: z.string().trim().min(1).max(120) }),
+ *     idempotency: "optional",
+ *     handler: async ({ body, shop }) => created(await shop.run(...)),
+ *   });
+ *
+ * Before the handler runs, the wrapper has: checked the method; for anything
+ * that changes data, refused cross-site requests and anything but JSON;
+ * found who is signed in and their shop (from the server, never from the
+ * request); applied the rate limits; read the body within its size limit;
+ * and parsed body, query and params with their Zod schemas. Errors always
+ * come back as { "error": { "code", "message" } } in plain words, and every
+ * response has Cache-Control: no-store. See apps/web/README.md.
+ */
+
+// ---------------------------------------------------------------------------
+// Errors and replies
+// ---------------------------------------------------------------------------
+
+/** Throw this from a handler to answer with an error. The message is shown to people. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+    readonly fields?: Record<string, string>,
+    readonly headers?: Record<string, string>,
+  ) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** A response with a status other than 200, or with extra headers. */
+export class Reply {
+  constructor(
+    readonly status: number,
+    readonly body: unknown,
+    readonly headers: [string, string][] = [],
+  ) {}
+}
+
+/** 201 Created with this body. */
+export const created = (body: unknown) => new Reply(201, body);
+
+const SERVER_ERROR = "Something went wrong on our side. Try again in a moment.";
+
+/**
+ * Database errors in plain words. BB001 to BB004 are the database's own
+ * rules (packages/db/README.md, "Rules the database enforces").
+ */
+export function dbErrorToApi(error: unknown): ApiError | null {
+  const code = (error as { code?: unknown } | null)?.code;
+  if (typeof code !== "string") return null;
+  switch (code) {
+    case "BB001":
+      return new ApiError(
+        409,
+        "quote_sent",
+        "This quote was sent, so it can no longer be changed. Make a new version instead.",
+      );
+    case "BB002":
+      return new ApiError(409, "quote_not_sent", "That quote has not been sent yet.");
+    case "BB003":
+      return new ApiError(
+        409,
+        "copy_mismatch",
+        "The customer's copy does not match the quote. Try again.",
+      );
+    case "BB004":
+      return new ApiError(
+        409,
+        "time_entry_locked",
+        "Time entries cannot be changed or deleted. Add a correcting entry instead.",
+      );
+    case "23505":
+      return new ApiError(409, "already_exists", "That already exists.");
+    case "23503":
+      return new ApiError(404, "not_found", "Something this refers to could not be found.");
+    case "23514":
+    case "22023":
+    case "22P02":
+    case "22001":
+      return new ApiError(400, "invalid", "Something in what you sent is not allowed.");
+    case "42501":
+      return new ApiError(403, "not_allowed", "You are not allowed to do that.");
+    case "28000":
+      return signedOut();
+    default:
+      return null;
+  }
+}
+
+const signedOut = () => new ApiError(401, "signed_out", "Please sign in again.");
+
+function json(status: number, body: unknown, extra: [string, string][] = []): Response {
+  const headers = new Headers(extra);
+  headers.set("Content-Type", "application/json; charset=utf-8");
+  headers.set("Cache-Control", "no-store");
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+function errorResponse(e: ApiError): Response {
+  const body: { error: { code: string; message: string; fields?: Record<string, string> } } = {
+    error: { code: e.code, message: e.message },
+  };
+  if (e.fields) body.error.fields = e.fields;
+  return json(e.status, body, Object.entries(e.headers ?? {}));
+}
+
+// ---------------------------------------------------------------------------
+// Parsing
+// ---------------------------------------------------------------------------
+
+/** Zod's default messages are for programmers; these are for people. A schema's own message wins. */
+function plainIssue(issue: z.core.$ZodRawIssue): string {
+  switch (issue.code) {
+    case "invalid_type":
+      return issue.input === undefined || issue.input === null
+        ? "This is needed."
+        : "This is not the right kind of value.";
+    case "too_small":
+      return issue.origin === "string" && issue.minimum === 1
+        ? "This is needed."
+        : "This is too short or too small.";
+    case "too_big":
+      return "This is too long or too large.";
+    case "invalid_format":
+      return issue.format === "email"
+        ? "That does not look like an email address."
+        : "This is not in the right format.";
+    case "unrecognized_keys":
+      return "Something extra was sent that is not expected.";
+    default:
+      return "This is not right.";
+  }
+}
+
+function parseWith<S extends z.ZodType>(schema: S, value: unknown, what: string): z.output<S> {
+  const result = schema.safeParse(value, { error: plainIssue });
+  if (result.success) return result.data;
+  const fields: Record<string, string> = {};
+  for (const issue of result.error.issues) {
+    const key = issue.path.length ? issue.path.join(".") : what;
+    fields[key] ??= issue.message;
+  }
+  const first = result.error.issues[0]?.message ?? "Something in what you sent is not right.";
+  throw new ApiError(400, "invalid", first, fields);
+}
+
+/** Reads the body as text, refusing more than `max` bytes without reading the rest. */
+async function readBody(req: Request, max: number): Promise<string> {
+  const tooLarge = () =>
+    new ApiError(413, "too_large", "That is more than we can take in one go. Send less.");
+  const declared = Number(req.headers.get("content-length") ?? "0");
+  if (Number.isFinite(declared) && declared > max) throw tooLarge();
+  if (!req.body) return "";
+  const reader = req.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.byteLength;
+    if (size > max) {
+      await reader.cancel().catch(() => undefined);
+      throw tooLarge();
+    }
+    chunks.push(value);
+  }
+  return new TextDecoder("utf-8", { fatal: false }).decode(Buffer.concat(chunks));
+}
+
+// ---------------------------------------------------------------------------
+// Cross-site requests
+// ---------------------------------------------------------------------------
+
+const CHANGING = new Set(["POST", "PUT", "PATCH", "DELETE"]);
+
+/**
+ * True when a request that changes data comes from our own pages. Browsers
+ * send Sec-Fetch-Site; when they do, it must be "same-origin". Otherwise
+ * Origin must be exactly APP_URL. With neither, the request is refused.
+ * This sits on top of SameSite=Lax cookies and the JSON-only rule.
+ */
+export function isSameOrigin(req: Request, appUrl: string): boolean {
+  const site = req.headers.get("sec-fetch-site");
+  if (site !== null) return site === "same-origin";
+  const origin = req.headers.get("origin");
+  return origin !== null && origin === appUrl;
+}
+
+function isJson(req: Request): boolean {
+  const type = (req.headers.get("content-type") ?? "").split(";")[0]!.trim().toLowerCase();
+  return type === "application/json";
+}
+
+/**
+ * The caller's network address, for per-address limits. The last entry of
+ * X-Forwarded-For is the one added by the nearest proxy (Next itself fills
+ * it from the connection when it is missing). See docs/DECISIONS.md for what
+ * to check when the app is hosted.
+ */
+export function clientAddress(req: Request): string {
+  const parts = (req.headers.get("x-forwarded-for") ?? "")
+    .split(",")
+    .map((p) => p.trim())
+    .filter(Boolean);
+  return parts.at(-1)?.slice(0, 64) || "unknown";
+}
+
+async function limit(key: string, rule: Rule): Promise<void> {
+  const verdict = await getRateLimiter().hit(key, scaled(rule));
+  if (!verdict.allowed) {
+    throw new ApiError(
+      429,
+      "too_many_requests",
+      "That is a lot of tries in a short time. Wait a bit and try again.",
+      undefined,
+      { "Retry-After": String(verdict.retryAfterSeconds) },
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Route definitions
+// ---------------------------------------------------------------------------
+
+type Auth = "none" | "user" | "shop";
+type Schema = z.ZodType;
+type Out<S> = S extends z.ZodType ? z.output<S> : undefined;
+
+interface BaseContext<B, Q, P> {
+  req: Request;
+  /** The parsed body (undefined when the route has no body schema). */
+  body: B;
+  query: Q;
+  params: P;
+}
+
+/** What a route gets for each kind of `auth`. */
+type AuthContext<A extends Auth> = A extends "shop"
+  ? Omit<ShopContext, "token">
+  : A extends "user"
+    ? UserContext
+    : {
+        /** The session cookie's token, if any. Only the sign-in routes need it. */
+        sessionToken: string | undefined;
+        /** The caller's address, for the sign-in routes' own needs (never logged). */
+        clientAddress: string;
+      };
+
+export type HandlerContext<A extends Auth, B, Q, P> = BaseContext<B, Q, P> & AuthContext<A>;
+
+export interface RouteSpec<
+  A extends Auth,
+  B extends Schema | undefined,
+  Q extends Schema | undefined,
+  P extends Schema | undefined,
+> {
+  /**
+   * "shop": signed in with a shop (most routes). "user": signed in, shop or
+   * not. "none": anyone (sign-in routes only), limited per client address.
+   */
+  auth: A;
+  body?: B;
+  query?: Q;
+  /** For routes in a [folder]: the path parts, such as z.object({ id: z.uuid() }). */
+  params?: P;
+  /**
+   * For calls that create something ("shop" routes only). The client sends an
+   * Idempotency-Key header; a repeat with the same key and the same request
+   * gets the first response again, and with a different request is refused.
+   * "required" refuses a call without a key (use it for anything the phone
+   * may resend after losing signal).
+   */
+  idempotency?: A extends "shop" ? "optional" | "required" : never;
+  /** "none" routes: "signIn" for the stricter sign-in limit. */
+  rateLimit?: A extends "none" ? "signIn" | "public" : never;
+  /** Largest body accepted, in bytes. Default 16 KB. */
+  maxBodyBytes?: number;
+  handler: (ctx: HandlerContext<A, Out<B>, Out<Q>, Out<P>>) => Promise<unknown>;
+}
+
+type RouteHandler = (
+  req: Request,
+  context: { params: Promise<Record<string, string | string[] | undefined>> },
+) => Promise<Response>;
+
+const DEFAULT_MAX_BODY = 16 * 1024;
+const IDEMPOTENCY_KEY = /^[A-Za-z0-9_.:-]{8,200}$/;
+
+/** A path safe to log: long parts (which could be tokens) are hidden. */
+const loggable = (pathname: string) => pathname.replace(/[^/]{20,}/g, ":hidden");
+
+function define<
+  A extends Auth,
+  B extends Schema | undefined = undefined,
+  Q extends Schema | undefined = undefined,
+  P extends Schema | undefined = undefined,
+>(method: string, spec: RouteSpec<A, B, Q, P>): RouteHandler {
+  return async (req, context) => {
+    const url = new URL(req.url);
+    try {
+      if (req.method !== method && !(method === "GET" && req.method === "HEAD")) {
+        throw new ApiError(
+          405,
+          "method_not_allowed",
+          "That kind of request is not used here.",
+          undefined,
+          {
+            Allow: method,
+          },
+        );
+      }
+      const config = getConfig();
+      const changing = CHANGING.has(method);
+      if (changing) {
+        if (!isSameOrigin(req, config.appUrl)) {
+          throw new ApiError(
+            403,
+            "cross_site",
+            "This request did not come from Benchbook, so it was refused.",
+          );
+        }
+        if (!isJson(req)) {
+          throw new ApiError(415, "json_only", "Please send this as JSON.");
+        }
+      }
+
+      const token = readCookie(req.headers.get("cookie"), cookieName());
+      const address = clientAddress(req);
+      let userCtx: UserContext | null = null;
+      if (spec.auth === "none") {
+        await limit(
+          `${spec.rateLimit === "signIn" ? "signin" : "public"}:${address}`,
+          spec.rateLimit === "signIn" ? RULES.signInPerAddress : RULES.publicPerAddress,
+        );
+      } else {
+        userCtx = await resolveUser(token);
+        if (!userCtx) throw signedOut();
+        await limit(`user:${userCtx.user.id}`, RULES.perUser);
+      }
+
+      // Body, query and params, parsed before anything uses them.
+      let rawBody: unknown = undefined;
+      if (changing) {
+        const text = await readBody(req, spec.maxBodyBytes ?? DEFAULT_MAX_BODY);
+        if (text.trim() !== "") {
+          try {
+            rawBody = JSON.parse(text);
+          } catch {
+            throw new ApiError(400, "bad_json", "What was sent could not be read. Try again.");
+          }
+        }
+      }
+      const body = spec.body ? parseWith(spec.body, rawBody ?? {}, "body") : undefined;
+      const query = spec.query
+        ? parseWith(spec.query, Object.fromEntries(url.searchParams), "query")
+        : undefined;
+      const params = spec.params
+        ? parseWith(spec.params, (await context?.params) ?? {}, "params")
+        : undefined;
+      const base = { req, body, query, params };
+      // The types above make sure each route gets the context its `auth` promises.
+      const handler = spec.handler as (ctx: object) => Promise<unknown>;
+
+      let result: unknown;
+      if (spec.auth === "none") {
+        result = await handler({ ...base, sessionToken: token, clientAddress: address });
+      } else if (spec.auth === "user") {
+        result = await handler({ ...base, ...userCtx! });
+      } else {
+        const db = await getDb();
+        const shop = await resolveShop(userCtx!, { db });
+        if (!shop) {
+          throw new ApiError(409, "no_shop", "Set up your shop first.");
+        }
+        await limit(`shop:${shop.shop.id}`, RULES.perShop);
+        // Shop routes never see the raw session token.
+        const call = (ctx: ShopContext) => {
+          const visible: Partial<ShopContext> = { ...ctx };
+          delete visible.token;
+          return handler({ ...base, ...visible });
+        };
+        if (spec.idempotency) {
+          return await idempotent(req, url, spec.idempotency, rawBody, db, shop, call);
+        }
+        result = await call(shop);
+      }
+      return toResponse(result);
+    } catch (error) {
+      if (error instanceof ApiError) return errorResponse(error);
+      const mapped = dbErrorToApi(error);
+      if (mapped) return errorResponse(mapped);
+      // Never log the message: it can hold values (an email, a code). Name and SQLSTATE only.
+      const e = error as { name?: string; code?: string };
+      console.error("[api] unexpected error", {
+        method: req.method,
+        path: loggable(url.pathname),
+        name: e?.name,
+        code: typeof e?.code === "string" ? e.code : undefined,
+      });
+      return errorResponse(new ApiError(500, "server_error", SERVER_ERROR));
+    }
+  };
+}
+
+function normalize(result: unknown): Reply {
+  return result instanceof Reply ? result : new Reply(200, result ?? null);
+}
+
+function toResponse(result: unknown): Response {
+  const r = normalize(result);
+  return json(r.status, r.body, r.headers);
+}
+
+/**
+ * Runs a create call at most once per Idempotency-Key and shop. The check,
+ * the handler's database work and the stored response share one
+ * transaction, so either all of it happened or none did. Two identical
+ * calls at the same moment: the second waits on the unique key, then gets
+ * the stored response.
+ */
+async function idempotent(
+  req: Request,
+  url: URL,
+  mode: "optional" | "required",
+  rawBody: unknown,
+  db: Db,
+  shop: ShopContext,
+  call: (ctx: ShopContext) => Promise<unknown>,
+): Promise<Response> {
+  const key = req.headers.get("idempotency-key");
+  if (key === null) {
+    if (mode === "required") {
+      throw new ApiError(
+        400,
+        "idempotency_key_needed",
+        "This request needs an Idempotency-Key header.",
+      );
+    }
+    return toResponse(await call(shop));
+  }
+  if (!IDEMPOTENCY_KEY.test(key)) {
+    throw new ApiError(
+      400,
+      "idempotency_key_invalid",
+      "The Idempotency-Key must be 8 to 200 letters, numbers or the marks _ . : -",
+    );
+  }
+  // The same key from another person in the shop counts as a different request.
+  const fingerprint = sha256Hex(
+    canonicalJson({
+      method: req.method,
+      path: url.pathname,
+      query: url.search,
+      user: shop.user.id,
+      body: rawBody ?? null,
+    }),
+  );
+
+  const stored = async (tx: Db) => {
+    const r = await tx.query<{
+      request_fingerprint: string;
+      response_status: number;
+      response_body: unknown;
+    }>(
+      `select request_fingerprint, response_status, response_body
+         from app.idempotency_keys where org_id = $1 and key = $2`,
+      [shop.shop.id, key],
+    );
+    const row = r.rows[0];
+    if (!row) return null;
+    if (row.request_fingerprint !== fingerprint) {
+      throw new ApiError(
+        409,
+        "idempotency_key_reused",
+        "This Idempotency-Key was already used for a different request.",
+      );
+    }
+    return json(row.response_status, row.response_body, [["Idempotent-Replayed", "true"]]);
+  };
+
+  try {
+    return await withUser(db, shop.user.id, async (tx) => {
+      const replay = await stored(tx);
+      if (replay) return replay;
+      const inTx: ShopContext = { ...shop, run: (fn) => withUser(tx, shop.user.id, fn) };
+      const reply = normalize(await call(inTx));
+      if (reply.status < 300) {
+        await tx.query(
+          `insert into app.idempotency_keys (org_id, key, request_fingerprint, response_status, response_body)
+           values ($1, $2, $3, $4, $5::jsonb)`,
+          [shop.shop.id, key, fingerprint, reply.status, JSON.stringify(reply.body ?? null)],
+        );
+      }
+      return json(reply.status, reply.body, reply.headers);
+    });
+  } catch (error) {
+    const e = error as { code?: string; constraint?: string; table?: string };
+    const lostRace =
+      e?.code === "23505" &&
+      (e.table === "idempotency_keys" || (e.constraint ?? "").startsWith("idempotency_keys"));
+    if (!lostRace) throw error;
+    const replay = await withUser(db, shop.user.id, stored);
+    if (replay) return replay;
+    throw error;
+  }
+}
+
+/** Define a route: `export const POST = api.post({ ... })`. */
+export const api = {
+  get: <
+    A extends Auth,
+    Q extends Schema | undefined = undefined,
+    P extends Schema | undefined = undefined,
+  >(
+    spec: Omit<RouteSpec<A, undefined, Q, P>, "body" | "idempotency" | "maxBodyBytes">,
+  ) => define("GET", spec as RouteSpec<A, undefined, Q, P>),
+  post: <
+    A extends Auth,
+    B extends Schema | undefined = undefined,
+    Q extends Schema | undefined = undefined,
+    P extends Schema | undefined = undefined,
+  >(
+    spec: RouteSpec<A, B, Q, P>,
+  ) => define("POST", spec),
+  put: <
+    A extends Auth,
+    B extends Schema | undefined = undefined,
+    Q extends Schema | undefined = undefined,
+    P extends Schema | undefined = undefined,
+  >(
+    spec: RouteSpec<A, B, Q, P>,
+  ) => define("PUT", spec),
+  patch: <
+    A extends Auth,
+    B extends Schema | undefined = undefined,
+    Q extends Schema | undefined = undefined,
+    P extends Schema | undefined = undefined,
+  >(
+    spec: RouteSpec<A, B, Q, P>,
+  ) => define("PATCH", spec),
+  delete: <
+    A extends Auth,
+    B extends Schema | undefined = undefined,
+    Q extends Schema | undefined = undefined,
+    P extends Schema | undefined = undefined,
+  >(
+    spec: RouteSpec<A, B, Q, P>,
+  ) => define("DELETE", spec),
+};

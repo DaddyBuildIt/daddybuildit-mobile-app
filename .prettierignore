@@ -10,3 +10,4 @@ prototype/dist
 .data
 test-results
 playwright-report
+apps/web/AGENTS.md

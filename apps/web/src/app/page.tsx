@@ -1,7 +1,9 @@
 import { ButtonLink, Card } from "@/ui";
 import { Mark } from "@/ui/Mark";
+import { getSession } from "@/server/context";
 
-export default function LandingPage() {
+export default async function LandingPage() {
+  const signedIn = (await getSession()) !== null;
   return (
     <main id="main" tabIndex={-1} className="page">
       <div className="hero">
@@ -15,9 +17,15 @@ export default function LandingPage() {
           Tell me, before I say yes, what this job has to cost. Tell me, when it is done, what it
           really paid. Then fix my next quote.
         </p>
-        <ButtonLink href="/sign-in" block>
-          Sign in
-        </ButtonLink>
+        {signedIn ? (
+          <ButtonLink href="/app" block>
+            Open Benchbook
+          </ButtonLink>
+        ) : (
+          <ButtonLink href="/sign-in" block>
+            Sign in
+          </ButtonLink>
+        )}
       </div>
       <div className="stack">
         <Card title="Before you say yes">

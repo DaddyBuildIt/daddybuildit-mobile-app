@@ -1,22 +1,12 @@
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
-import { ROUTES, settle } from "./support";
-
-async function seriousFindings(page: Page) {
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa", "best-practice"])
-    .analyze();
-  return results.violations
-    .filter((v) => v.impact === "serious" || v.impact === "critical")
-    .map((v) => `${v.id} (${v.impact}): ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`);
-}
+import { expect, test, ROUTES, seriousFindings, settle } from "./support";
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} mode`, () => {
     test.use({ colorScheme: scheme });
 
     for (const route of ROUTES) {
-      test(`${route.path} has no serious accessibility findings`, async ({ page }) => {
+      test(`${route.path} has no serious accessibility findings`, async ({ page, as }) => {
+        await as(route.as);
         await page.goto(route.path);
         await settle(page);
         expect(await seriousFindings(page)).toEqual([]);

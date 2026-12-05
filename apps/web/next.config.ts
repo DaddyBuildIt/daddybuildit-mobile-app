@@ -43,6 +43,19 @@ const SECURITY_HEADERS = [
 const nextConfig: NextConfig = {
   // Packages built in this repository. Next compiles them with the app.
   transpilePackages: ["@benchbook/engine", "@benchbook/db"],
+  // PGlite is Postgres compiled to WebAssembly, with data files it loads at
+  // run time: Node loads it as it is, rather than Next bundling it. (pg is on
+  // Next's own list of such packages already.)
+  serverExternalPackages: ["@electric-sql/pglite"],
+  turbopack: {
+    rules: {
+      // packages/db finds its SQL folder in a way Turbopack cannot bundle; see the loader.
+      "*.ts": {
+        condition: { path: /packages\/db\/src\/migrate\.ts$/ },
+        loaders: ["./scripts/db-migrations-loader.mjs"],
+      },
+    },
+  },
   poweredByHeader: false,
   reactStrictMode: true,
   async headers() {

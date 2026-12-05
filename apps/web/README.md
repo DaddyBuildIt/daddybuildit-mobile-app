@@ -1,0 +1,191 @@
+# @benchbook/web
+
+The Next.js app: maker screens under `/app`, the API under `/api/v1`, sign-in,
+and (later) the customer's quote page. Run everything from the repository
+root (`npm run dev -w @benchbook/web` for a local server on port 3200).
+
+This page is for builders. Follow it as written.
+
+## Where things are
+
+| Path                       | What it is                                                                       |
+| -------------------------- | -------------------------------------------------------------------------------- |
+| `src/server/api.ts`        | `api.get/post/put/patch/delete`, `ApiError`, `Reply`, `created`. Every route.    |
+| `src/server/context.ts`    | `getSession`, `requireUser`, `requireShop` (pages); `resolveUser`, `resolveShop` |
+| `src/server/auth.ts`       | Sign-in by emailed code (the auth routes use it; you should not need it)         |
+| `src/server/config.ts`     | `getConfig()`: the settings, checked at start. Names are in `/.env.example`      |
+| `src/server/db.ts`         | `getDb()`: one connection per process. Do not query it from a route              |
+| `src/server/email.ts`      | `sendEmail({ to, subject, text, kind })`                                         |
+| `src/server/rate-limit.ts` | The limits (`RULES`) and the limiter. Routes never pick their own                |
+| `src/lib/api-client.ts`    | `apiGet`, `apiPost` for screens: JSON in, `{ ok, data }` or `{ ok, error }` out  |
+| `src/lib/safe-next.ts`     | `safeNext(path)`: the only way to turn a client value into a redirect            |
+| `src/ui`                   | The UI kit, imported as `@/ui`                                                   |
+
+Everything in `src/server` starts with `import "server-only"`, so a screen
+that imports it by mistake fails the build.
+
+## Adding an API route
+
+A route is a schema and a function. The folder is the address:
+`src/app/api/v1/customers/route.ts` is `/api/v1/customers`.
+
+```ts
+import { z } from "zod";
+import { api, created } from "@/server/api";
+
+export const dynamic = "force-dynamic";
+
+const NewCustomer = z.object({
+  name: z.string().trim().min(1, { error: "Type the customer's name." }).max(120),
+  email: z.email({ error: "That does not look like an email address." }).optional(),
+});
+
+/** POST /api/v1/customers { name, email? } */
+export const POST = api.post({
+  auth: "shop", // signed in, with a shop
+  body: NewCustomer, // parsed before the handler runs
+  idempotency: "optional", // anything that creates something takes an Idempotency-Key
+  handler: async ({ body, shop, run }) => {
+    const customer = await run(async (tx) => {
+      const r = await tx.query<{ id: string; name: string }>(
+        "insert into app.customers (org_id, name, email) values ($1, $2, $3) returning id, name",
+        [shop.id, body.name, body.email ?? null],
+      );
+      return r.rows[0]!;
+    });
+    return created({ customer }); // 201; return a plain object for 200
+  },
+});
+
+/** GET /api/v1/customers?limit=20 */
+export const GET = api.get({
+  auth: "shop",
+  query: z.object({ limit: z.coerce.number().int().min(1).max(100).default(50) }),
+  handler: async ({ query, shop, run }) => {
+    const r = await run((tx) =>
+      tx.query("select id, name from app.customers where org_id = $1 order by name limit $2", [
+        shop.id,
+        query.limit,
+      ]),
+    );
+    return { customers: r.rows };
+  },
+});
+```
+
+For a folder such as `customers/[id]/route.ts`, add
+`params: z.object({ id: z.uuid() })` and read `params.id`.
+
+What the wrapper has already done when your handler runs:
+
+1. Checked the method (a mismatch is 405).
+2. For POST, PUT, PATCH and DELETE: refused cross-site requests (403) and
+   anything that is not JSON (415). Screens use `apiPost`, which sends JSON.
+3. Found the signed-in person and their shop (401 signed out, 409 no shop).
+4. Applied the rate limits (429 with Retry-After).
+5. Read the body within 16 KB (413 if larger; `maxBodyBytes` to change it)
+   and parsed body, query and params with your schemas (400 with a plain
+   message per field).
+6. With `idempotency`, made sure the call runs once per `Idempotency-Key`:
+   a repeat gets the first answer back, the same key with another body gets 409. `"required"` refuses a call with no key: use it for anything the
+   phone resends after losing signal.
+
+Every answer is JSON with `Cache-Control: no-store`.
+
+`auth` is one of:
+
+| `auth`   | Handler gets                                             | Use for                         |
+| -------- | -------------------------------------------------------- | ------------------------------- |
+| `"shop"` | `user`, `shop` (`id`, `name`, `timeZone`), `role`, `run` | Almost everything               |
+| `"user"` | `user`, `token`                                          | Before a shop exists (`/shops`) |
+| `"none"` | `sessionToken`, `clientAddress`                          | The sign-in routes only         |
+
+## The shop and the database
+
+- **The shop comes from the server.** Use `shop.id`. Never read a shop id,
+  user id or role from the body, the query, a header or a cookie.
+- **All database work goes through `run`.** `run(fn)` is one transaction as
+  the signed-in person (role `bb_app`), so row security only shows their
+  shop's rows. Use only the `tx` it gives you. Never call `getDb()` in a
+  route.
+- **Write `org_id = shop.id` on every insert, and filter reads by
+  `org_id = shop.id`.** Row security already stops other shops; the filter
+  keeps a route right when a person can belong to more than one shop.
+- **Money math only from `@benchbook/engine`.** No route or screen adds,
+  multiplies or rounds money itself. Money is whole cents everywhere.
+- Sending a quote, making a job, time entries and suggestions: follow
+  "Notes for other builders" in `packages/db/README.md`.
+
+In pages and layouts (server components):
+
+```ts
+import { requireShop } from "@/server/context";
+
+export default async function QuotesPage() {
+  const { shop, run } = await requireShop(); // redirects to /sign-in or /welcome
+  // ...
+}
+```
+
+Every page under `/app` calls `requireShop()` itself, even if the layout
+does too: a layout does not run again on every move between tabs.
+
+## Errors
+
+Throw `ApiError(status, code, message, fields?)`. The message is shown to the
+maker, so write it in plain words, with no em or en dashes:
+
+```ts
+throw new ApiError(404, "not_found", "We could not find that quote.");
+throw new ApiError(400, "invalid", "Pick a date in the future.", {
+  startsOn: "Pick a date in the future.",
+});
+```
+
+The answer is `{ "error": { "code", "message", "fields"? } }`. Database
+errors are turned into plain messages for you (a sent quote is 409
+`quote_sent`, another shop's row is 404 or 403, and so on). Anything
+unexpected is a 500 with a calm message; only its name and database code
+are logged. **Never log a sign-in code, a token or an email address**, and
+never log a database error's message (it can hold values).
+
+On a screen, show `error.fields[name]` next to its field (the `error` prop
+of the UI kit's inputs) and `error.message` in a `Notice` otherwise.
+
+## Browser tests that need a signed-in person
+
+Import `test` and `expect` from `tests/e2e/support.ts`, not from
+`@playwright/test`. Each worker signs in once, through the real emailed-code
+flow, as a `member` (with a shop) and a `newcomer` (no shop):
+
+```ts
+import { expect, test } from "./support";
+
+test("the quotes list loads", async ({ page, as }) => {
+  await as("member"); // or "newcomer", or "visitor" for signed out
+  await page.goto("/app/quotes");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Quotes");
+});
+```
+
+- A test that signs out, or needs a fresh person, signs in on its own:
+  `await signIn(page.request, uniqueEmail("label"), { shopName: "Demo Shop" })`.
+- Posts from `page.request` need `headers: SAME_ORIGIN` (a browser adds
+  Origin itself; Playwright's request does not).
+- Add every new page to `ROUTES` with who can see it; the route, layout,
+  text-size and accessibility checks then cover it.
+- The server for the tests runs with `BB_TEST_HOOKS=1` (so codes can be read
+  from the outbox), an empty database for each run, and rate limits raised
+  for 127.0.0.1. If port 3200 is taken, set `BB_E2E_PORT`.
+
+## Rules a route must never break
+
+1. The shop, the person and their role come from the server, never from
+   the request.
+2. Parse every input with a Zod schema before using it (`body`, `query`,
+   `params`). Never read `req` directly for input.
+3. Database work only inside `run`, writing and filtering by `shop.id`.
+4. Money math only from `@benchbook/engine`, in whole cents.
+5. Creating something takes `idempotency`.
+6. Messages in plain words. No codes, tokens or email addresses in logs.
+7. Redirect targets from the client go through `safeNext`.

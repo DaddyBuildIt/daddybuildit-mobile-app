@@ -1,18 +1,29 @@
 import type { Metadata } from "next";
-import { ButtonLink, Notice, PageHeader } from "@/ui";
+import { redirect } from "next/navigation";
+import { PageHeader } from "@/ui";
+import { safeNext } from "@/lib/safe-next";
+import { getSession } from "@/server/context";
+import { SignInForm } from "./SignInForm";
 
 export const metadata: Metadata = { title: "Sign in" };
 
-export default function SignInPage() {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
+  const next = safeNext((await searchParams).next) ?? "/app";
+  // Already signed in: carry on to where they were headed.
+  if (await getSession()) redirect(next);
   return (
     <main id="main" tabIndex={-1} className="page">
-      <PageHeader title="Sign in" backHref="/" backLabel="Home" />
-      <Notice tone="info" title="Sign in is not ready yet.">
-        Soon you will type your email and we will send you a code. No password to remember.
-      </Notice>
-      <ButtonLink href="/app" variant="secondary" block>
-        Look around the app
-      </ButtonLink>
+      <PageHeader
+        title="Sign in"
+        subtitle="We email you a code. No password to remember."
+        backHref="/"
+        backLabel="Home"
+      />
+      <SignInForm next={next} />
     </main>
   );
 }
