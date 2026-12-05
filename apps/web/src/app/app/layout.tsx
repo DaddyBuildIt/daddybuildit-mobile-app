@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { BottomTabs, type TabItem } from "@/ui";
 import { requireShop } from "@/server/context";
+import { RememberJobs } from "./RememberJobs";
 import { JobsIcon, MoreIcon, QuotesIcon, TodayIcon } from "./tab-icons";
 
 const TABS: TabItem[] = [
@@ -16,9 +17,10 @@ const TABS: TabItem[] = [
  * afterwards), no shop yet goes to /welcome.
  */
 export default async function AppLayout({ children }: { children: ReactNode }) {
-  await requireShop();
+  const { user, shop } = await requireShop();
   return (
     <div className="app-shell">
+      <RememberJobs userId={user.id} shopId={shop.id} email={user.email} />
       <main id="main" tabIndex={-1} className="page">
         {children}
       </main>

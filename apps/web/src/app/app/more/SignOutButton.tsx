@@ -3,7 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { Button, Notice } from "@/ui";
-import { apiPost } from "@/lib/api-client";
+import { signOutAndForget } from "@/lib/offline/kept-sync";
 
 export function SignOutButton() {
   const [busy, setBusy] = useState(false);
@@ -13,10 +13,10 @@ export function SignOutButton() {
   async function signOut() {
     setBusy(true);
     setProblem(undefined);
-    const result = await apiPost("/api/v1/auth/sign-out");
+    const result = await signOutAndForget();
     if (!result.ok) {
       setBusy(false);
-      setProblem(result.error.message);
+      setProblem(result.message);
       return;
     }
     router.replace("/sign-in");

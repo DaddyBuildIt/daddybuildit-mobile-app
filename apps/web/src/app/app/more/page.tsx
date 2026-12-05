@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ButtonLink, Card, PageHeader, Rows } from "@/ui";
+import { NoSignalCard } from "@/lib/offline/NoSignalCard";
 import { requireShop } from "@/server/context";
 import { SignOutButton } from "./SignOutButton";
 
@@ -36,6 +37,7 @@ export default async function MorePage() {
           </ButtonLink>
         </div>
       </Card>
+      <NoSignalCard />
       <Card title="You">
         <Rows
           rows={[

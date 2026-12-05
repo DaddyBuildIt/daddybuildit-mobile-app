@@ -361,3 +361,94 @@ in the entries and the stage totals, marked "waiting to send", and the screen
 reloads the job when the outbox finishes. The timer card on Today (`TodayTimer`)
 reads the same stored timer. The entry's `clientId` is its outbox item id and
 its Idempotency-Key, so a resend never saves it twice.
+
+## The timer page and the service worker (no signal)
+
+A maker with no signal can already keep a running timer and saved entries on
+the phone. Since slice 8c the app also **opens** with no signal: `/timer` is a
+page that works from what the phone already holds, and a small service worker
+(`public/sw.js`, written by hand, no library) keeps that page.
+
+### The timer page (`/timer`)
+
+- `src/app/timer/page.tsx` is a static page: the same HTML for everyone, with
+  nothing personal in it (it never reads a cookie or the session). The marker
+  `data-bb-page="timer"` is how the worker knows it fetched this page.
+- `TimerPage.tsx` reads, in the browser only, what this phone keeps for the
+  signed-in person: the running timer, the entries waiting to send, and a short
+  list of "jobs I can time". It reuses `useTimer`, `useOutbox`, `SyncNote` and
+  the UI kit. It can show and stop the timer, start one on a job and stage, add
+  time by hand and show what waits. With signal it sends as usual and links back
+  to the full app. With nothing kept (never signed in here, or signed out) it
+  says so and offers the sign-in link.
+- The jobs list: `RememberJobs` (mounted once in `src/app/app/layout.tsx`)
+  reads `GET /api/v1/jobs` on load, when the signal returns and when the app
+  comes to the front, and saves id, title and stages of every job that is not
+  closed or cancelled (`src/lib/offline/kept-jobs.ts`, `kept-sync.ts`). The
+  list answer carries `stages` for this. It also starts the worker.
+- Who it belongs to: the phone's `profile` store holds one row (user id, shop
+  id, email, the jobs). `/timer` shows only that person. It is replaced when
+  another person opens the app and removed on Sign out, on the sign-in and
+  goodbye pages, and when the server says 401 or answers for a different email.
+  Entries and the timer were already kept per person and shop; they are not
+  shown or sent for anyone else.
+- Wording for no signal lives in `src/lib/offline/NoSignalCard.tsx`: what works
+  (timing a job you have already opened on this phone) and what needs signal
+  (quotes, new jobs, photos). Use it, do not write a second version.
+
+### The worker (`/sw.js`)
+
+It is registered from the signed-in app (`RememberJobs`) and from `/timer`,
+never from the customer's page `/q/...`.
+
+**It keeps**, and only this: the `/timer` page, the files that page names under
+`/_next/static/` (scripts, styles, fonts; their names carry a hash of their
+content) and the manifest and app icons. `mayKeep()` in `sw.js` is the whole
+list and `tests/unit/service-worker.test.ts` runs that very file.
+
+**It must never keep or answer**: any `/api/` call, any `/app/` page (made for
+one signed-in person), any `/q/` page (a customer's private link), the sign-in
+pages, or anything else. For those it does not call `respondWith`, so the
+browser does exactly what it did before the worker. Do not add a path to the
+list without a decision row in `docs/DECISIONS.md` and a test.
+
+**What it does**
+
+- A visit to `/timer`: network first; with no network, the kept page. With
+  signal it also refreshes the kept page in the background.
+- A visit to `/app` or `/app/...`: network first; with no network, a redirect to
+  `/timer` (so the home screen icon lands on the timer).
+- A kept file: hashed `/_next/static/` files come from the phone first; the
+  manifest and icons from the network first.
+
+**How a release replaces it**
+
+- Files are kept in generations, `benchbook-timer-v<VERSION>-<number>`. A
+  refresh fetches the page and every file it names (and the fonts the style
+  files name), writes the files first and the page last, and only then deletes
+  old generations. A generation without the page is half made and never used.
+  The page and the files it points at therefore always match.
+- The newest complete generation answers; the one before it stays too, so a
+  page opened just before a refresh can still load its files. A file is looked
+  up in both.
+- A refresh that fails (the signal dropped) deletes what it made and leaves the
+  old generation whole. The number only rises, even if the phone's clock is put
+  back.
+- Refreshes run when the worker installs, whenever `/timer` is opened with
+  signal, and when the app asks: on load (at most every 5 minutes), and always
+  when the signal returns.
+- `/sw.js` is sent with `Cache-Control: no-cache`, so the browser asks for it
+  again. When its bytes change, the new worker installs, takes over at once
+  (`skipWaiting`, `clients.claim`) and deletes the caches of every other
+  `VERSION`. Change `VERSION` in `sw.js` whenever its rules change.
+- `/timer` is also sent with `no-cache`, so the browser never shows an old page
+  while online.
+- `worker-src 'self'` was already in the content policy. Nothing else in it
+  changed (`tests/e2e/headers.spec.ts` checks the whole line).
+
+**What does not work with no signal:** quotes (making, sending, the customer's
+page), starting a new job, photos and receipts, the job screens, settings.
+Timing a job that was kept on the phone works.
+
+Browser tests: `tests/e2e/service-worker.spec.ts` (and the timer page in the
+accessibility, 320px and 200% text sweeps).

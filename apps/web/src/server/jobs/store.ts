@@ -217,8 +217,11 @@ export async function listJobs(tx: Db, shopId: string): Promise<JobList> {
     price_cents: number;
     logged_minutes: number;
     updated_at: Date;
+    engine_input: unknown;
+    kind_stages: unknown;
   }>(
     `select j.id, j.status, q.title, c.name as customer_name, v.price_cents, j.updated_at,
+            v.engine_input, t.stages as kind_stages,
             coalesce((select sum(t.minutes) from app.time_entries t
                        where t.org_id = j.org_id and t.job_id = j.id and t.replaced_by_id is null),
                      0)::int as logged_minutes
@@ -226,6 +229,7 @@ export async function listJobs(tx: Db, shopId: string): Promise<JobList> {
        join app.quotes q on q.org_id = j.org_id and q.id = j.quote_id
        join app.quote_versions v on v.org_id = j.org_id and v.id = j.quote_version_id
        left join app.customers c on c.org_id = q.org_id and c.id = q.customer_id
+       left join app.job_types t on t.org_id = q.org_id and t.id = q.job_type_id
       where j.org_id = $1
       order by j.updated_at desc, j.id
       limit 500`,
@@ -241,6 +245,12 @@ export async function listJobs(tx: Db, shopId: string): Promise<JobList> {
       priceCents: row.price_cents,
       loggedMinutes: row.logged_minutes,
       updatedAt: row.updated_at.toISOString(),
+      stages: jobStageKeys(
+        Array.isArray(row.kind_stages)
+          ? (row.kind_stages as unknown[]).filter((s): s is string => typeof s === "string")
+          : [],
+        labourOf(row.engine_input),
+      ),
     };
     const group =
       row.status === "in_progress"

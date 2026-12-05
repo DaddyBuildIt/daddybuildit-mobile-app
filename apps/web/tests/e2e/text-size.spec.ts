@@ -7,6 +7,7 @@ import {
   ROUTES,
   settle,
 } from "./support";
+import { busyTimerPage } from "./timer-support";
 
 for (const route of ROUTES) {
   test(`${route.path} works at 200% text size`, async ({ page, as }) => {
@@ -22,6 +23,29 @@ for (const route of ROUTES) {
     expect(box!.x).toBeGreaterThanOrEqual(0);
     expect(box!.x + box!.width).toBeLessThanOrEqual(width);
     await expectNotCutOff(page, ".bb-header, .bb-header__title-row, .bb-btn, .bb-tab");
+  });
+}
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(`${scheme} mode`, () => {
+    test.use({ colorScheme: scheme });
+    test("the timer page at its fullest works at 200% text size", async ({ page, context }) => {
+      await busyTimerPage(page, context, `fit200${scheme}`);
+      await doubleText(page);
+      await expectNoSidewaysScroll(page);
+      const width = page.viewportSize()?.width ?? 0;
+      for (const name of ["Stop", "Start the timer", "Add this time"]) {
+        const button = page.getByRole("button", { name, exact: true });
+        if ((await button.count()) === 0) continue;
+        const box = await button.boundingBox();
+        expect(box!.x).toBeGreaterThanOrEqual(0);
+        expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+      }
+      await expectNotCutOff(
+        page,
+        ".bb-header, .bb-header__title-row, .bb-btn, .bb-clock, .bb-notice",
+      );
+    });
   });
 }
 
