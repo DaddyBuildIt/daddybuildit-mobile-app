@@ -29,7 +29,10 @@ export interface ClosedJob {
 export interface SuggestOptions {
   /** Only use jobs of this kind. Left out: every job given is treated as the same kind. */
   kind?: string;
-  /** Jobs that must have quoted a stage before it gets a suggestion. Whole number, at least 1. Default 3. */
+  /**
+   * Jobs that must have quoted a stage and logged time on it before it gets a suggestion.
+   * Whole number, at least 1. Default 3. Any bad option throws INVALID_OPTION.
+   */
   minJobs?: number;
   /** Lowest multiplier offered. Up to 3 places. Default 0.5. */
   minMultiplier?: number;
@@ -49,13 +52,18 @@ export interface StageSuggestion {
   jobIds: string[];
   /** Each job's actual / quoted for this stage, 3 places, in the same order as jobIds. */
   ratios: number[];
+  /** Jobs that quoted this stage but logged no time on it, so were left out, in the order given. */
+  skippedJobIds: string[];
 }
 
 export interface StageWithTooFewJobs {
   stage: string;
+  /** The jobs that quoted this stage and logged time on it. */
   jobIds: string[];
-  /** How many jobs quoted this stage (fewer than minJobs). */
+  /** How many such jobs there are (fewer than minJobs). */
   jobCount: number;
+  /** Jobs that quoted this stage but logged no time on it, so were left out, in the order given. */
+  skippedJobIds: string[];
 }
 
 export interface SuggestResult {
@@ -65,7 +73,7 @@ export interface SuggestResult {
   maxMultiplier: number;
   /** Stages with enough jobs, in the order each stage first appears in the jobs. */
   suggestions: StageSuggestion[];
-  /** Stages quoted by fewer than minJobs jobs. They get no suggestion. */
+  /** Stages with fewer than minJobs jobs that quoted them and logged time. They get no suggestion. */
   tooFewJobs: StageWithTooFewJobs[];
   working: Working;
 }
@@ -88,12 +96,25 @@ function cmp(a: { n: bigint; d: bigint }, b: { n: bigint; d: bigint }): number {
 const P = QUANTITY_PLACES;
 const MAX_MULTIPLIER = 1_000;
 
+/** Reads an option, so that any bad option value throws INVALID_OPTION (same message and field). */
+function asOption<T>(read: () => T): T {
+  try {
+    return read();
+  } catch (e) {
+    if (e instanceof EngineError) throw new EngineError("INVALID_OPTION", e.message, e.field);
+    throw e;
+  }
+}
+
 export function suggestMultipliers(
   closedJobs: ClosedJob[],
   options: SuggestOptions = {},
 ): SuggestResult {
   const jobsRaw = requireArray(closedJobs, "closedJobs");
-  const opts = options === undefined || options === null ? {} : requireObject(options, "options");
+  const opts =
+    options === undefined || options === null
+      ? {}
+      : asOption(() => requireObject(options, "options"));
   const kind =
     opts.kind === undefined || opts.kind === null
       ? null
@@ -103,7 +124,9 @@ export function suggestMultipliers(
             throw new EngineError("INVALID_OPTION", "options.kind must be text.", "options.kind");
           })();
   const minJobs =
-    opts.minJobs === undefined ? 3n : readWhole(opts.minJobs, "options.minJobs", 1_000_000);
+    opts.minJobs === undefined
+      ? 3n
+      : asOption(() => readWhole(opts.minJobs, "options.minJobs", 1_000_000));
   if (minJobs < 1n)
     throw new EngineError(
       "INVALID_OPTION",
@@ -113,11 +136,11 @@ export function suggestMultipliers(
   const minM =
     opts.minMultiplier === undefined
       ? 500n
-      : readDecimal(opts.minMultiplier, "options.minMultiplier", P, MAX_MULTIPLIER);
+      : asOption(() => readDecimal(opts.minMultiplier, "options.minMultiplier", P, MAX_MULTIPLIER));
   const maxM =
     opts.maxMultiplier === undefined
       ? 3000n
-      : readDecimal(opts.maxMultiplier, "options.maxMultiplier", P, MAX_MULTIPLIER);
+      : asOption(() => readDecimal(opts.maxMultiplier, "options.maxMultiplier", P, MAX_MULTIPLIER));
   if (minM > maxM) {
     throw new EngineError(
       "INVALID_OPTION",
@@ -145,14 +168,18 @@ export function suggestMultipliers(
   );
   const used = kind === null ? jobs : jobs.filter((j) => j.kind === kind);
 
-  // Every stage a job quoted (more than 0 minutes), in first-appearance order.
-  const byStage = new Map<string, Ratio[]>();
+  // Every stage a job quoted (more than 0 minutes), in first-appearance order. A job counts
+  // toward a stage only when it also logged time on it: no time logged most likely means the
+  // time was not recorded, and a ratio of 0 would pull the suggestion down. Those jobs are named.
+  const byStage = new Map<string, { ratios: Ratio[]; skipped: string[] }>();
   for (const j of used) {
     for (const [stage, q] of j.quoted) {
       if (q === 0n) continue;
-      const list = byStage.get(stage) ?? [];
-      list.push({ n: j.actual.get(stage) ?? 0n, d: q, jobId: j.id });
-      byStage.set(stage, list);
+      const entry = byStage.get(stage) ?? { ratios: [], skipped: [] };
+      const a = j.actual.get(stage) ?? 0n;
+      if (a === 0n) entry.skipped.push(j.id);
+      else entry.ratios.push({ n: a, d: q, jobId: j.id });
+      byStage.set(stage, entry);
     }
   }
 
@@ -166,14 +193,17 @@ export function suggestMultipliers(
   );
   const suggestions: StageSuggestion[] = [];
   const tooFewJobs: StageWithTooFewJobs[] = [];
-  for (const [stage, ratios] of byStage) {
+  for (const [stage, { ratios, skipped }] of byStage) {
     const jobIds = ratios.map((r) => r.jobId);
+    const skippedText = skipped.length
+      ? `; left out because no time was logged: ${skipped.join(", ")}`
+      : "";
     if (BigInt(ratios.length) < minJobs) {
-      tooFewJobs.push({ stage, jobIds, jobCount: ratios.length });
+      tooFewJobs.push({ stage, jobIds, jobCount: ratios.length, skippedJobIds: [...skipped] });
       working.push(
         step(
           `${stage} multiplier`,
-          `only ${ratios.length} of the ${minJobs} jobs needed have this stage (${jobIds.join(", ")})`,
+          `only ${ratios.length} of the ${minJobs} jobs needed have this stage (${jobIds.join(", ") || "none"})${skippedText}`,
           "no suggestion yet",
         ),
       );
@@ -208,7 +238,8 @@ export function suggestMultipliers(
         `actual / quoted minutes on ${ratios.length} jobs (${jobIds.join(", ")}), smallest to largest: ${ratioTexts.join(", ")}; ${middle}` +
           (clamped
             ? ` is ${formatScaled(medianRounded, 3)}, held to the ${clamped} allowed, ${formatScaled(mult, 3)}`
-            : ""),
+            : "") +
+          skippedText,
         `x ${formatScaled(mult, 3)}`,
       ),
     );
@@ -219,6 +250,7 @@ export function suggestMultipliers(
       clamped: clamped !== null,
       jobIds,
       ratios: ratios.map((r) => scaledToNumber(roundDiv(r.n * 1000n, r.d), 3, "ratio")),
+      skippedJobIds: [...skipped],
     });
   }
 

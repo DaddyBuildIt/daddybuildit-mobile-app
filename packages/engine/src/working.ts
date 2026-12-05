@@ -1,5 +1,5 @@
 /** The version of the math. Stored with every quote version. */
-export const ENGINE_VERSION = "1.0.0";
+export const ENGINE_VERSION = "1.0.1";
 
 /**
  * One step of the working, in plain words and numbers a shop owner can follow.

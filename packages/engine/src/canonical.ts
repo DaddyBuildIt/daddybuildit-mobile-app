@@ -1,4 +1,4 @@
-import { normaliseQuote, type QuoteInput } from "./quote";
+import { computeQuote, normaliseQuote, type QuoteInput } from "./quote";
 import { formatScaled } from "./numbers";
 import { ENGINE_VERSION } from "./working";
 
@@ -29,6 +29,8 @@ function write(v: Canon): string {
  * order is kept (it is part of the quote). Same input, same string, always.
  */
 export function canonicalizeQuote(input: QuoteInput): string {
+  // Every check computeQuote makes, including the limits on its results.
+  computeQuote(input);
   const q = normaliseQuote(input);
   const doc: Canon = {
     engineVersion: ENGINE_VERSION,

@@ -5,6 +5,7 @@ import {
   checkUniqueIds,
   formatRatio,
   formatScaled,
+  MAX_INPUT_CENTS,
   percentOf,
   percentText,
   PERCENT_PLACES,
@@ -392,7 +393,7 @@ export function computeQuote(input: QuoteInput): QuoteResult {
     stageMap.set(l.stage, s);
   }
 
-  return {
+  const result: QuoteResult = {
     engineVersion: ENGINE_VERSION,
     materials: materials.map(({ m, total }) => ({
       id: m.id,
@@ -441,4 +442,14 @@ export function computeQuote(input: QuoteInput): QuoteResult {
     balanceCents: deposit === null ? null : toSafe(price - deposit, "balance"),
     working,
   };
+  // The close-out and the job check take a price up to MAX_INPUT_CENTS, so a quote that can
+  // be made can always be closed out.
+  if (price > BigInt(MAX_INPUT_CENTS)) {
+    throw new EngineError(
+      "MONEY_TOO_LARGE",
+      `This quote comes to ${centsText(price)}, more than the $1,000,000,000.00 limit for a price. Check the quantities and costs.`,
+      "price",
+    );
+  }
+  return result;
 }

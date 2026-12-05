@@ -284,12 +284,12 @@ describe("invalid job checks, close-outs, suggestions and helpers", () => {
     const job = { id: "a", quotedMinutesByStage: { x: 1 }, actualMinutesByStage: { x: 1 } };
     expectCode(() => suggestMultipliers([job, job]), "DUPLICATE_ID");
     expectCode(() => suggestMultipliers([job], { minJobs: 0 }), "INVALID_OPTION");
-    expectCode(() => suggestMultipliers([job], { minJobs: 2.5 }), "INVALID_INPUT");
+    expectCode(() => suggestMultipliers([job], { minJobs: 2.5 }), "INVALID_OPTION");
     expectCode(
       () => suggestMultipliers([job], { minMultiplier: 2, maxMultiplier: 1 }),
       "INVALID_OPTION",
     );
-    expectCode(() => suggestMultipliers([job], { maxMultiplier: 1.0001 }), "TOO_MANY_DECIMALS");
+    expectCode(() => suggestMultipliers([job], { maxMultiplier: 1.0001 }), "INVALID_OPTION");
     expectCode(() => suggestMultipliers([{ ...job, id: " " }]), "INVALID_ID");
     expectCode(() => suggestMultipliers("jobs" as never), "INVALID_INPUT");
     expect(suggestMultipliers([]).suggestions).toEqual([]);
@@ -445,7 +445,7 @@ describe("edges that are easy to get wrong", () => {
   test("canonical string", () => {
     const s = canonicalizeQuote(QUOTE);
     expect(s).toBe(
-      '{"depositPercent":null,"engineVersion":"1.0.0","extras":[{"amountCents":5000,"id":"e1","name":"Delivery"}],' +
+      '{"depositPercent":null,"engineVersion":"1.0.1","extras":[{"amountCents":5000,"id":"e1","name":"Delivery"}],' +
         '"finalRounding":"dollar","labour":[{"id":"l1","minutes":120,"stage":"joinery"}],"marginPercent":30,' +
         '"materials":[{"id":"m1","name":"Walnut","quantity":10,"unit":"board_foot","unitCostCents":1400,"wastePercent":15}],' +
         '"shopRateCents":7104}',

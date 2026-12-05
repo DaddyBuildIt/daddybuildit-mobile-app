@@ -67,12 +67,24 @@ export function randomQuote(rng: Rng): QuoteInput {
     amountCents: int(rng, 0, 50000),
   }));
   const deposit = int(rng, 0, 2);
+  const shopRateCents = int(rng, 0, 25000);
+  const marginPercent = int(rng, 0, 4) === 0 ? 0 : int(rng, 0, 9999) / 100;
+  // A price must stay at or under $1,000,000,000.00 (engine 1.0.1). Above a 90% margin the
+  // price is over 10 times the cost, so keep the materials small there; every other draw is
+  // as before. The largest cost is then about $81,000 (x 10,000 at 99.99%), and below 90%
+  // about $84,000,000 (x 10).
+  if (marginPercent > 90) {
+    for (const m of materials) {
+      m.quantity = Math.min(m.quantity, 50);
+      m.unitCostCents = Math.min(m.unitCostCents, 5000);
+    }
+  }
   return {
-    shopRateCents: int(rng, 0, 25000),
+    shopRateCents,
     materials,
     labour,
     extras,
-    marginPercent: int(rng, 0, 4) === 0 ? 0 : int(rng, 0, 9999) / 100,
+    marginPercent,
     finalRounding: pick<FinalRounding>(rng, ["none", "dollar", "five_dollars"]),
     ...(deposit === 0 ? {} : { depositPercent: deposit === 1 ? null : decimal(rng, 100, 2) }),
   };

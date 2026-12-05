@@ -255,7 +255,7 @@ describe("(d) walnut dining table quote", () => {
     expect(r.depositCents).toBe(239000);
     expect(r.balanceCents).toBe(239000);
     expect(r.labourMinutes).toBe(1688);
-    expect(r.engineVersion).toBe("1.0.0");
+    expect(r.engineVersion).toBe("1.0.1");
   });
   test("labour by stage keeps the shop order", () => {
     expect(r.labourByStage.map((s) => [s.stage, s.minutes, s.totalCents])).toEqual([
@@ -455,6 +455,7 @@ describe("(f) suggestions from four closed jobs", () => {
         clamped: false,
         jobIds: ["A", "B", "C", "D"],
         ratios: [1.25, 1.1, 1.1, 1.5],
+        skippedJobIds: [],
       },
       {
         stage: "joinery",
@@ -463,6 +464,7 @@ describe("(f) suggestions from four closed jobs", () => {
         clamped: false,
         jobIds: ["A", "B", "C", "D"],
         ratios: [1.3, 1.4, 1.25, 1.3],
+        skippedJobIds: [],
       },
       {
         stage: "finish",
@@ -471,13 +473,14 @@ describe("(f) suggestions from four closed jobs", () => {
         clamped: true,
         jobIds: ["A", "B", "C", "D"],
         ratios: [1.111, 4, 4.167, 4.5],
+        skippedJobIds: [],
       },
     ]);
   });
   test("stages with too few jobs get no suggestion", () => {
     expect(r.tooFewJobs).toEqual([
-      { stage: "design", jobIds: ["A", "C"], jobCount: 2 },
-      { stage: "carving", jobIds: ["B"], jobCount: 1 },
+      { stage: "design", jobIds: ["A", "C"], jobCount: 2, skippedJobIds: [] },
+      { stage: "carving", jobIds: ["B"], jobCount: 1, skippedJobIds: [] },
     ]);
   });
   test("the working names the jobs and the limit", () => {
