@@ -40,14 +40,6 @@ export function StatusCard({ env }: { env: JobEnv }) {
 
   return (
     <>
-      {job.status === "done" ? (
-        <Card title="Next: close out this job">
-          <p>
-            Closing out shows what this job really paid, set against your quote. It is coming soon.
-            For now, the work is marked done. There is nothing to press yet.
-          </p>
-        </Card>
-      ) : null}
       <Card title="The state of this job">
         <div className="stack">
           {problem ? <Notice tone="error">{problem}</Notice> : null}

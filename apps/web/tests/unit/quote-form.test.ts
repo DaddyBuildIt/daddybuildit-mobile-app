@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  appliedOnQuote,
   applyLessons,
   describeChange,
   firstProblem,
@@ -123,6 +124,7 @@ const worked = (patch: Partial<DraftForm> = {}): DraftForm => ({
   deposit: "50",
   finalRounding: "none",
   lines: [{ key: "k1", description: "A walnut table", quantity: "1", unit: "table" }],
+  lessonsApplied: {},
   ...patch,
 });
 
@@ -223,5 +225,51 @@ describe("use what your past jobs taught you", () => {
   it("does nothing with no multipliers, and survives a bad one", () => {
     expect(applyLessons(labour, {}).changes).toEqual([]);
     expect(applyLessons(labour, { Milling: 5000 }).changes).toEqual([]);
+  });
+
+  it("marks the lines it adjusted, and never adjusts a marked line again", () => {
+    const first = applyLessons(labour, { Milling: 1.2, Finish: 2 });
+    expect(first.labour.map((l) => l.minutes)).toEqual([60, 360, 200]);
+    expect(first.applied).toEqual({ l2: 1.2, l3: 2 });
+
+    // The same lessons again: nothing is offered and nothing moves.
+    expect(lessonsFor(first.labour, { Milling: 1.2, Finish: 2 }, first.applied)).toEqual({});
+    const again = applyLessons(first.labour, { Milling: 1.2, Finish: 2 }, first.applied);
+    expect(again.labour).toEqual(first.labour);
+    expect(again.changes).toEqual([]);
+    expect(again.applied).toEqual(first.applied);
+  });
+
+  it("applies a new multiplier only to lines not yet adjusted", () => {
+    const first = applyLessons(labour, { Milling: 1.2 });
+    // A new lesson for Finish arrives later; Milling's stays used up even at another number.
+    const second = applyLessons(first.labour, { Milling: 1.5, Finish: 2 }, first.applied);
+    expect(second.labour.map((l) => l.minutes)).toEqual([60, 360, 200]);
+    expect(second.applied).toEqual({ l2: 1.2, l3: 2 });
+  });
+
+  it("offers the lesson for a new line added to a stage that was already adjusted", () => {
+    const first = applyLessons(labour, { Milling: 2 });
+    const more = [...first.labour, { id: "l4", stage: "Milling", minutes: 30 }];
+    expect(lessonsFor(more, { Milling: 2 }, first.applied)).toEqual({ Milling: 2 });
+    const next = applyLessons(more, { Milling: 2 }, first.applied);
+    expect(next.labour.map((l) => l.minutes)).toEqual([60, 600, 100, 60]);
+  });
+
+  it("does not mark a line with no minutes, so it can still learn once it has some", () => {
+    const empty = [{ id: "l1", stage: "Milling", minutes: 0 }];
+    const first = applyLessons(empty, { Milling: 2 });
+    expect(first.applied).toEqual({});
+    expect(lessonsFor(empty, { Milling: 2 }, first.applied)).toEqual({ Milling: 2 });
+  });
+
+  it("offers nothing for a multiplier of 1", () => {
+    expect(lessonsFor(labour, { Milling: 1 })).toEqual({});
+  });
+
+  it("keeps the marks only for lines still on the quote, and sends them with the draft", () => {
+    const form = worked({ lessonsApplied: { l2: 1.2, gone: 3 } });
+    expect(appliedOnQuote(form)).toEqual({ l2: 1.2 });
+    expect(readDraft(form, 7104).payload?.lessonsApplied).toEqual({ l2: 1.2 });
   });
 });

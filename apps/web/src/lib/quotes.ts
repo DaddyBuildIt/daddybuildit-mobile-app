@@ -1,6 +1,14 @@
 import type { QuoteInput, QuoteResult } from "@benchbook/engine";
 
 /**
+ * The engine input as a draft keeps it: the engine reads every field but one. `lessonsApplied`
+ * says which labour lines (by line id) already had "what your past jobs taught you" applied,
+ * and with what multiplier, so the same lessons can never be applied to the same line twice,
+ * not even after saving and reopening. The engine ignores it and it is not in the fingerprint.
+ */
+export type StoredQuoteInput = QuoteInput & { lessonsApplied?: Record<string, number> };
+
+/**
  * Quotes: the shapes the API sends, the limits and the plain wording shared
  * by the screens and the server. No money math here.
  */
@@ -81,7 +89,7 @@ export interface QuoteVersionView {
   isDraft: boolean;
   sentAt: string | null;
   engineVersion: string;
-  input: QuoteInput;
+  input: StoredQuoteInput;
   result: QuoteResult;
   customerLines: CustomerLine[];
   createdAt: string;

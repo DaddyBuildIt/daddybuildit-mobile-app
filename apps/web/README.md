@@ -332,7 +332,7 @@ yet: the upload route and the `files` rows come with the job screens.
 ## Jobs
 
 A job is made from an approved quote and holds the time, expenses, deposit and
-state of the work. Closing out and change orders come in later slices.
+state of the work. Closing out is below; change orders come in a later slice.
 
 Routes (all need a signed-in shop member; another shop's job or file is 404):
 
@@ -344,6 +344,7 @@ Routes (all need a signed-in shop member; another shop's job or file is 404):
 - `POST /api/v1/jobs/[id]/receipts` takes the raw image bytes (the `raw` option
   of `api`); `GET /api/v1/files/[id]` gives a photo back.
 - `POST /api/v1/jobs/[id]/deposit` and `POST /api/v1/jobs/[id]/status`.
+- `POST /api/v1/jobs/[id]/close-out`: see "Close-out and suggestions".
 
 Rules: money is whole cents and time whole minutes, added up in
 `@benchbook/engine`, never in a route or screen. Time entries are never
@@ -361,3 +362,56 @@ in the entries and the stage totals, marked "waiting to send", and the screen
 reloads the job when the outbox finishes. The timer card on Today (`TodayTimer`)
 reads the same stored timer. The entry's `clientId` is its outbox item id and
 its Idempotency-Key, so a resend never saves it twice.
+
+## Close-out and suggestions
+
+A job marked done is closed out: the engine works quoted against actual, the
+result is stored once and frozen, and what the closed jobs of a kind of work
+taught can become a suggested multiplier per stage. Server code is in
+`src/server/jobs/closeout.ts`, `src/server/jobs/progress.ts` (the one place the
+numbers are made, for the screen and for the close-out) and
+`src/server/suggestions.ts`. Shared types and wording are in `src/lib/closeout.ts`.
+
+| Route                                                     | Body                                                                              | Answer                                                                                                                  |
+| --------------------------------------------------------- | --------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `POST /api/v1/jobs/[id]/close-out` (key required)         | `{}`                                                                              | 201 `{ job, closeout, lessons }`; 200 with the first one if already closed. 409 `not_done`, `job_cancelled`; 404        |
+| `GET /api/v1/suggestions`                                 |                                                                                   | `{ kinds: [{ kind, offers, notes, multipliers }] }`                                                                     |
+| `POST /api/v1/suggestions/[id]/decide`                    | `{ action: "accept" }`, `{ action: "edit", multiplier }`, `{ action: "dismiss" }` | `{ suggestion, lessons }`; repeat of the same decision 200; 409 `already_decided`, `replaced`; 400 on a bad number; 404 |
+| `DELETE /api/v1/job-types/[id]/multipliers?stage=Milling` |                                                                                   | `{ removed, lessons }`; `removed: false` when that stage had none; 404                                                  |
+
+`GET /api/v1/jobs/[id]` now also carries `progress` (the engine's numbers so
+far; null once closed or cancelled) and `closeout` (the frozen close-out of a
+closed job, else null). Screens: the job screen (How the job is going, the
+review and confirm step, the frozen close-out, what this job taught you) and
+More, "What your jobs taught you" (`/app/more/lessons`).
+
+Rules that must hold:
+
+- **Only a job marked done is closed out.** Open and in progress are 409
+  `not_done`; cancelled is 409 `job_cancelled`; another shop's job is a plain 404.
+  Everything runs under `lockJob`, in one transaction: one `closeouts` row, the
+  job set to `closed`, one event with numbers and short codes, then the suggestions.
+  A second close-out answers with the first and never writes a second row.
+- **Every number is the engine's.** `workNumbers` in `progress.ts` calls
+  `computeCloseout` and `computeJobCheck`; the review, the live card and the stored
+  snapshot are the same call. The snapshot (`CloseoutSnapshot`, version 1) is what a
+  closed job shows. Never recompute it. The column `profit_per_hour_cents` holds 0
+  when no time was logged; the snapshot holds the truth (null).
+- **A suggestion never changes a price or a quote.** Accept and edit write
+  `job_types.stage_multipliers` for that stage, and only `suggestions.ts` writes that
+  column. The quote builder uses a multiplier only when the maker presses "Use what
+  your past jobs taught you".
+- **What is offered.** After a close-out, the engine runs over this shop's closed
+  jobs of the quote's kind of work (read from their snapshots), with its own defaults.
+  No offer for the number already in use or one the maker already decided on for that
+  stage; the same undecided number stays; a different one is a new row, and only the
+  newest row of a stage is listed or can be decided. A quote with no kind of work
+  gets none. Rows are never deleted.
+- **Members.** Any member of the shop may close a job, decide a suggestion and
+  remove a multiplier, as any member may log time or change a kind of job.
+- **Lessons are used once per labour line.** The draft keeps `lessonsApplied`
+  (labour line id to the multiplier used) inside the engine input it saves. The engine
+  ignores it and it is not part of the fingerprint. `lessonsFor` and `applyLessons` in
+  `src/lib/quote-form.ts` skip a line that has a mark, so pressing twice, or reopening
+  a saved draft, never multiplies twice.
+- Events added: `job_closed`, `suggestion_decided`, `multiplier_removed`.

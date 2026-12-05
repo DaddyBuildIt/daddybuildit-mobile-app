@@ -5,15 +5,20 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Card, Notice, Rows, StatusChip, SyncNote, type ChipTone } from "@/ui";
 import { apiGet } from "@/lib/api-client";
+import type { KindLessons } from "@/lib/closeout";
 import { JOB_STATUS_LABEL, type JobDetail, type JobStatus } from "@/lib/jobs";
 import { useOutbox } from "@/lib/offline/use-outbox";
 import { useTimer } from "@/lib/offline/use-timer";
 import { formatMinutes } from "@/lib/quotes";
+import { LessonsPanel } from "../../LessonsPanel";
 import { AddTimeCard } from "./AddTimeCard";
+import { CloseOutCard } from "./CloseOutCard";
+import { ClosedCard } from "./ClosedCard";
 import { DepositCard } from "./DepositCard";
 import type { JobEnv } from "./env";
 import { EntriesCard } from "./EntriesCard";
 import { ExpensesCard } from "./ExpensesCard";
+import { ProgressCard } from "./ProgressCard";
 import { StagesCard } from "./StagesCard";
 import { StatusCard } from "./StatusCard";
 import { TimerCard } from "./TimerCard";
@@ -35,16 +40,19 @@ const TONE: Record<JobStatus, ChipTone> = {
  */
 export function JobScreen({
   initial,
+  initialLessons,
   userId,
   shopId,
   timeZone,
 }: {
   initial: JobDetail;
+  initialLessons: KindLessons | null;
   userId: string;
   shopId: string;
   timeZone: string;
 }) {
   const [job, setJob] = useState(initial);
+  const [lessons, setLessons] = useState(initialLessons);
   const [problem, setProblem] = useState<string>();
   const timer = useTimer({ userId, shopId });
   const outbox = useOutbox({ userId, shopId });
@@ -80,6 +88,8 @@ export function JobScreen({
     workable,
     reload,
     setJob,
+    lessons,
+    setLessons,
     timer,
     outbox,
     waiting,
@@ -132,10 +142,18 @@ export function JobScreen({
         </div>
       </Card>
 
-      <StagesCard env={env} />
+      <ProgressCard env={env} />
+      <ClosedCard env={env} />
+      {job.status === "closed" && lessons ? (
+        <Card title="What this job taught you">
+          <LessonsPanel lessons={lessons} onChange={setLessons} />
+        </Card>
+      ) : null}
+      {job.status === "closed" ? null : <StagesCard env={env} />}
       <EntriesCard env={env} />
       <ExpensesCard env={env} />
       <DepositCard env={env} />
+      <CloseOutCard env={env} />
       <StatusCard env={env} />
     </>
   );

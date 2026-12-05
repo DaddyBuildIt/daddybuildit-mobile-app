@@ -1,3 +1,4 @@
+import type { CloseoutView, JobNumbers } from "./closeout";
 import { formatMinutes } from "./quotes";
 
 /**
@@ -8,7 +9,7 @@ import { formatMinutes } from "./quotes";
 
 export type JobStatus = "open" | "in_progress" | "done" | "closed" | "cancelled";
 
-/** What a maker may set by hand. `closed` comes with close-out, not from here. */
+/** What a maker may set by hand. `closed` comes only from the close-out route. */
 export type SettableJobStatus = "in_progress" | "done" | "cancelled";
 
 export const JOB_STATUS_LABEL: Record<JobStatus, string> = {
@@ -88,6 +89,13 @@ export interface JobDetail {
     materialsCents: number;
     extrasCents: number;
   };
+  /**
+   * Quoted against actual so far, worked by the engine. Null once the job is closed
+   * (read `closeout`) or cancelled.
+   */
+  progress: JobNumbers | null;
+  /** The frozen close-out of a closed job, else null. */
+  closeout: CloseoutView | null;
 }
 
 export interface JobListItem {

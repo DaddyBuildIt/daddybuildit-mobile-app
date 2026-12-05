@@ -418,7 +418,11 @@ test.describe("a job from an approved quote", () => {
     await expect(list).toContainText("Walnut boards");
     await expect(list).toContainText("$245.50");
     await expect(list).toContainText("Dec 1, 2026");
-    await expect(page.getByText("Materials", { exact: true })).toBeVisible();
+    await expect(
+      page.getByRole("list", { name: "Materials and extras so far" }).getByText("Materials", {
+        exact: true,
+      }),
+    ).toBeVisible();
 
     // The receipt opens, as a picture, from a signed-in route only.
     const link = list.getByRole("link", { name: "See the receipt for Walnut boards" });
@@ -513,19 +517,20 @@ test.describe("a job from an approved quote", () => {
     const { jobId } = await jobFor(page, "State table");
     await page.goto(`/app/jobs/${jobId}`);
     await settle(page);
-    await expect(page.getByText("Next: close out this job")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Close out this job" })).toHaveCount(0);
 
     await page.getByRole("button", { name: "The work is done" }).click();
-    await expect(page.getByRole("heading", { name: "Next: close out this job" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Close out this job" })).toBeVisible();
     await expect(page.getByText(/Closing out shows what this job really paid/)).toBeVisible();
-    await expect(page.getByRole("button", { name: /close out/i })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Close out this job" })).toBeVisible();
     await page.goto("/app/jobs");
     await expect(page.getByRole("list", { name: "Work done, not closed out" })).toContainText(
       "State table",
     );
     await page.goBack();
+    await settle(page);
     await page.getByRole("button", { name: "Back to in progress" }).click();
-    await expect(page.getByText("Next: close out this job")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Close out this job" })).toHaveCount(0);
     await expect(page.getByRole("button", { name: "The work is done" })).toBeVisible();
 
     await page.getByRole("button", { name: "Cancel this job" }).click();
