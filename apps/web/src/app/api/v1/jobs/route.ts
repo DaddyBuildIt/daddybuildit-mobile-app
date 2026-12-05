@@ -37,6 +37,7 @@ export const POST = api.post({
     quoteId: z.uuid({ error: "Pick a quote to start the job from." }),
   }),
   idempotency: "required",
+  plan: "start_job",
   handler: async ({ body, shop, run }) => {
     const out = await run(async (tx) => {
       const started = await startJob(tx, shop.id, body.quoteId);

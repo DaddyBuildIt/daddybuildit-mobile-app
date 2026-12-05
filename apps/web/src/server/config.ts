@@ -33,7 +33,25 @@ export interface Config {
   /** Multiplies every rate limit. Above 1 only for local browser tests on PGlite. */
   rateLimitScale: number;
   production: boolean;
+  /** The plan and its limit (see src/server/plan.ts). The owner can change all three. */
+  plan: PlanSettings;
 }
+
+/** The three plan settings, read in one place. */
+export interface PlanSettings {
+  /** The monthly price, in whole cents. Default 3900 ($39.00). */
+  priceCents: number;
+  /** How many closed jobs are free. Default 3. */
+  freeClosedJobs: number;
+  /** When false (the default) nothing is ever refused; the Plan screen only shows where the shop stands. */
+  enforced: boolean;
+}
+
+export const DEFAULT_PLAN_SETTINGS: PlanSettings = {
+  priceCents: 3900,
+  freeClosedJobs: 3,
+  enforced: false,
+};
 
 const LOOPBACK = new Set(["127.0.0.1", "localhost", "[::1]"]);
 
@@ -52,6 +70,21 @@ const Env = z.object({
   EMAIL_MODE: z.enum(["outbox"], { error: "EMAIL_MODE can only be outbox for now" }).optional(),
   BB_TEST_HOOKS: z.enum(["0", "1"], { error: "BB_TEST_HOOKS must be 0 or 1" }).optional(),
   RATE_LIMIT_SCALE: z.coerce.number().int().min(1).max(1000).optional(),
+  BB_PLAN_PRICE_CENTS: z.coerce
+    .number({ error: "BB_PLAN_PRICE_CENTS must be a whole number of cents" })
+    .int({ error: "BB_PLAN_PRICE_CENTS must be a whole number of cents" })
+    .min(100, { error: "BB_PLAN_PRICE_CENTS must be at least 100 (one dollar)" })
+    .max(1_000_000, { error: "BB_PLAN_PRICE_CENTS must be at most 1000000 ($10,000)" })
+    .optional(),
+  BB_FREE_CLOSED_JOBS: z.coerce
+    .number({ error: "BB_FREE_CLOSED_JOBS must be a whole number" })
+    .int({ error: "BB_FREE_CLOSED_JOBS must be a whole number" })
+    .min(0, { error: "BB_FREE_CLOSED_JOBS must be 0 or more" })
+    .max(1000, { error: "BB_FREE_CLOSED_JOBS must be at most 1000" })
+    .optional(),
+  BB_PLAN_LIMIT_ENFORCED: z
+    .enum(["0", "1"], { error: "BB_PLAN_LIMIT_ENFORCED must be 0 or 1" })
+    .optional(),
 });
 
 export class ConfigError extends Error {
@@ -121,6 +154,11 @@ export function loadConfig(env: Record<string, string | undefined>): Config {
     testHooks,
     rateLimitScale: realDb ? 1 : (e.RATE_LIMIT_SCALE ?? 1),
     production,
+    plan: {
+      priceCents: e.BB_PLAN_PRICE_CENTS ?? DEFAULT_PLAN_SETTINGS.priceCents,
+      freeClosedJobs: e.BB_FREE_CLOSED_JOBS ?? DEFAULT_PLAN_SETTINGS.freeClosedJobs,
+      enforced: e.BB_PLAN_LIMIT_ENFORCED === "1",
+    },
   };
 }
 

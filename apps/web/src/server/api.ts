@@ -5,6 +5,8 @@ import { z } from "zod";
 import { readCookie } from "@/lib/session-cookie";
 import { cookieName } from "./auth";
 import { getConfig } from "./config";
+import { isRefused, planSettings } from "./plan";
+import { PLAN_LIMIT_CODE, PLAN_LIMIT_MESSAGE, type GatedAction } from "@/lib/plan";
 import { resolveShop, resolveUser, type ShopContext, type UserContext } from "./context";
 import { getDb } from "./db";
 import { clientAddress } from "./client-address";
@@ -41,6 +43,8 @@ export class ApiError extends Error {
     message: string,
     readonly fields?: Record<string, string>,
     readonly headers?: Record<string, string>,
+    /** Extra plain values sent next to `error` (the refused action of a plan limit). */
+    readonly extra?: Record<string, string | number | boolean>,
   ) {
     super(message);
     this.name = "ApiError";
@@ -162,9 +166,10 @@ function json(status: number, body: unknown, extra: [string, string][] = []): Re
 }
 
 function errorResponse(e: ApiError): Response {
-  const body: { error: { code: string; message: string; fields?: Record<string, string> } } = {
-    error: { code: e.code, message: e.message },
-  };
+  const body: {
+    error: { code: string; message: string; fields?: Record<string, string> };
+    [more: string]: unknown;
+  } = { ...e.extra, error: { code: e.code, message: e.message } };
   if (e.fields) body.error.fields = e.fields;
   return json(e.status, body, Object.entries(e.headers ?? {}));
 }
@@ -337,6 +342,16 @@ export interface RouteSpec<
    * customer's approval (the tightest), "public" (the default) otherwise.
    */
   rateLimit?: A extends "none" ? "signIn" | "approve" | "public" : never;
+  /**
+   * For a route that starts new work ("shop" routes only): the action the
+   * free plan's limit can refuse. When the limit is enforced and the shop has
+   * reached it with no live subscription, the route answers 402
+   * `plan_limit_reached` (with `action`) before its handler runs. A repeat of
+   * a call that already succeeded still gets its stored answer. Leave it off
+   * everything else: reading, time, expenses, close-out, export and delete
+   * are never refused. See src/server/plan.ts.
+   */
+  plan?: A extends "shop" ? GatedAction : never;
   /** Largest body accepted, in bytes. Default 16 KB. */
   maxBodyBytes?: number;
   /**
@@ -457,7 +472,15 @@ function define<
         }
         await limit(`shop:${shop.shop.id}`, RULES.perShop);
         // Shop routes never see the raw session token.
-        const call = (ctx: ShopContext) => {
+        const call = async (ctx: ShopContext) => {
+          if (spec.plan) {
+            const settings = planSettings(config, req.headers.get("cookie"));
+            if (await ctx.run((tx) => isRefused(tx, ctx.shop.id, settings))) {
+              throw new ApiError(402, PLAN_LIMIT_CODE, PLAN_LIMIT_MESSAGE, undefined, undefined, {
+                action: spec.plan,
+              });
+            }
+          }
           const visible: Partial<ShopContext> = { ...ctx };
           delete visible.token;
           return handler({ ...base, ...visible });
@@ -621,7 +644,10 @@ export const api = {
     Q extends Schema | undefined = undefined,
     P extends Schema | undefined = undefined,
   >(
-    spec: Omit<RouteSpec<A, undefined, Q, P>, "body" | "idempotency" | "maxBodyBytes" | "raw">,
+    spec: Omit<
+      RouteSpec<A, undefined, Q, P>,
+      "body" | "idempotency" | "maxBodyBytes" | "raw" | "plan"
+    >,
   ) => define("GET", spec as RouteSpec<A, undefined, Q, P>),
   post: <
     A extends Auth,

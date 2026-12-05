@@ -506,3 +506,47 @@ Rules that must hold:
   `src/lib/quote-form.ts` skip a line that has a mark, so pressing twice, or reopening
   a saved draft, never multiplies twice.
 - Events added: `job_closed`, `suggestion_decided`, `multiplier_removed`.
+
+## The plan and the free limit
+
+The proposed plan: free until a shop has closed 3 jobs, then a paid plan at $39
+a month. Nothing is charged and there is no Stripe yet: paying is not open, and no
+screen has a button that pretends it is. The owner has not decided the price or
+the limit, so they are settings, all in `src/server/config.ts`:
+
+| Setting                  | Default   | What it does                                                                                                                |
+| ------------------------ | --------- | --------------------------------------------------------------------------------------------------------------------------- |
+| `BB_PLAN_PRICE_CENTS`    | `3900`    | The proposed monthly price in whole cents (100 to 1000000). Only shown on the Plan screen.                                  |
+| `BB_FREE_CLOSED_JOBS`    | `3`       | How many closed jobs are free (0 to 1000).                                                                                  |
+| `BB_PLAN_LIMIT_ENFORCED` | `0` (off) | `1` refuses new jobs and new quotes at the limit. Off, nothing is ever refused, and the screen shows where the shop stands. |
+
+`src/server/plan.ts` is the only place a shop's plan is worked out:
+
+- `free`: fewer closed jobs than the limit.
+- `limit_reached`: the limit is reached and there is no live subscription.
+- `subscribed`: a row in `app.subscriptions` whose status is `trialing`, `active` or
+  `past_due`. Nothing in the app writes that row yet (the app can only read it).
+
+Closed jobs are counted from close-outs, which the app can only add to.
+
+**The limit.** A route opts in with one line, `plan: "start_job"` or `plan: "send_quote"`,
+and only `POST /api/v1/jobs` and `POST /api/v1/quotes/[id]/send` do. When the limit is
+enforced and the shop is at `limit_reached`, the wrapper answers `402` with the code
+`plan_limit_reached`, one plain message and `action` next to `error`, before the handler
+runs. A repeat of a call that already worked still gets its stored answer. Never add the
+option to reading, time, expenses, close-out, the customer's approval link, export or
+deleting the account: a shop's data is its own on any plan (`tests/unit/server/plan.test.ts`
+checks this).
+
+| Route              | Answer                                                                                 |
+| ------------------ | -------------------------------------------------------------------------------------- |
+| `GET /api/v1/plan` | `{ plan: { state, closedJobs, freeLimit, priceCents, enforced } }`, for this shop only |
+
+**The screen** is More, "Plan" (`/app/more/plan`). `src/lib/api-client.ts` sends a maker
+whose action was refused to `/app/more/plan?refused=start_job` (or `send_quote`), and the
+screen says which action it was.
+
+**In browser tests** the server runs with the limit off. One browser turns it on for itself
+with the cookie `bb_test_plan=enforce.<free jobs>`, honoured only with `BB_TEST_HOOKS=1` on the
+in-process database. A subscribed shop needs a row only the table's owner can write, so it is
+covered by the route tests (which insert the row as the owner) and the screen's unit tests.
