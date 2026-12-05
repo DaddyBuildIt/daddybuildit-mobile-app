@@ -7,6 +7,7 @@ import {
   QUANTITY_PLACES,
   readCents,
   readDecimal,
+  readWhole,
   requireObject,
   roundDiv,
   scaledToNumber,
@@ -21,8 +22,16 @@ export interface JobCheckInput {
   otherCostsCents: number;
   /** Card or platform fee: 0 to 100, up to 2 places. */
   cardFeePercent: number;
-  /** Hours worked: more than 0, up to 3 places, at most 1,000,000. */
-  hours: number;
+  /**
+   * Hours worked: more than 0, up to 3 places, at most 1,000,000. Give this or `minutes`,
+   * not both (null counts as not given).
+   */
+  hours?: number | null;
+  /**
+   * Minutes worked, a whole number: more than 0, at most 60,000,000 (1,000,000 hours). Give
+   * this or `hours`, not both. Worked exactly as minutes / 60, never rounded into hours.
+   */
+  minutes?: number | null;
   /**
    * Optional shop rate, for example the result of computeShopRate. Supplies the overhead
    * per hour and the pay wanted per hour when those are not given on their own.
@@ -40,7 +49,10 @@ export interface JobCheckResult {
   feesCents: number;
   materialsCents: number;
   otherCostsCents: number;
+  /** Hours worked. With `minutes` given: minutes / 60 rounded half up to 3 places, for showing only. */
   hours: number;
+  /** The whole minutes worked when given as minutes; null when given as hours. */
+  minutes: number | null;
   overheadPerHourCents: number;
   /** overhead per hour x hours, half up. */
   overheadCents: number;
@@ -64,6 +76,16 @@ export interface JobCheckResult {
   working: Working;
 }
 
+/** Whole minutes in words: "28 h 8 min", "28 h" or "45 min". */
+function minutesText(minutes: bigint): string {
+  const h = minutes / 60n;
+  const m = minutes % 60n;
+  const parts: string[] = [];
+  if (h > 0n) parts.push(`${formatScaled(h, 0)} h`);
+  if (m > 0n) parts.push(`${m} min`);
+  return parts.join(" ");
+}
+
 function optionalCents(value: unknown, field: string): bigint | null {
   return value === undefined || value === null ? null : readCents(value, field);
 }
@@ -74,9 +96,37 @@ export function computeJobCheck(input: JobCheckInput): JobCheckResult {
   const mat = readCents(o.materialsCents, "materialsCents");
   const other = readCents(o.otherCostsCents, "otherCostsCents");
   const fee = readDecimal(o.cardFeePercent, "cardFeePercent", PERCENT_PLACES, 100);
-  const hours = readDecimal(o.hours, "hours", QUANTITY_PLACES, 1_000_000);
-  if (hours === 0n) {
-    throw new EngineError("ZERO_HOURS", "Put in the hours you worked, more than zero.", "hours");
+  const given = (v: unknown) => v !== undefined && v !== null;
+  if (given(o.hours) && given(o.minutes)) {
+    throw new EngineError(
+      "INVALID_INPUT",
+      "Put in the hours or the minutes you worked, not both.",
+      "minutes",
+    );
+  }
+  // The time worked as an exact fraction of hours, time.n / time.d: thousandths of an hour
+  // from `hours`, or whole minutes over 60 from `minutes`.
+  let time: { n: bigint; d: bigint };
+  let timeText: string;
+  if (given(o.minutes)) {
+    const minutes = readWhole(o.minutes, "minutes", 60_000_000);
+    if (minutes === 0n) {
+      throw new EngineError(
+        "ZERO_HOURS",
+        "Put in the minutes you worked, more than zero.",
+        "minutes",
+      );
+    }
+    time = { n: minutes, d: 60n };
+    timeText = minutesText(minutes);
+  } else {
+    // Left out: MISSING_FIELD for "hours", as before minutes could be given.
+    const hours = readDecimal(o.hours, "hours", QUANTITY_PLACES, 1_000_000);
+    if (hours === 0n) {
+      throw new EngineError("ZERO_HOURS", "Put in the hours you worked, more than zero.", "hours");
+    }
+    time = { n: hours, d: 1000n };
+    timeText = `${formatScaled(hours, 3)} ${hours === 1000n ? "hour" : "hours"}`;
   }
   let rateOvh: bigint | null = null;
   let ratePay: bigint | null = null;
@@ -91,13 +141,13 @@ export function computeJobCheck(input: JobCheckInput): JobCheckResult {
   const ovh = optionalCents(o.overheadPerHourCents, "overheadPerHourCents") ?? rateOvh ?? 0n;
   const wanted = optionalCents(o.wantedPayPerHourCents, "wantedPayPerHourCents") ?? ratePay;
 
-  const hoursText = `${formatScaled(hours, 3)} ${hours === 1000n ? "hour" : "hours"}`;
-  // fee is hundredths of a percent; hours are thousandths.
+  const hoursText = timeText;
+  // fee is hundredths of a percent; the time is time.n / time.d hours.
   const fees = roundDiv(price * fee, 10000n);
-  const overhead = roundDiv(ovh * hours, 1000n);
+  const overhead = roundDiv(ovh * time.n, time.d);
   const net = price - fees - mat - other - overhead;
-  const perHour = roundDiv(net * 1000n, hours);
-  const before = roundDiv((price - fees - mat - other) * 1000n, hours);
+  const perHour = roundDiv(net * time.d, time.n);
+  const before = roundDiv((price - fees - mat - other) * time.d, time.n);
 
   const working: Working = [
     step("Card or platform fee", `${centsText(price)} x ${percentText(fee)}`, centsText(fees)),
@@ -120,7 +170,7 @@ export function computeJobCheck(input: JobCheckInput): JobCheckResult {
   let priceToHit: bigint | null = null;
   if (wanted !== null) {
     gap = perHour - wanted;
-    wantedTotal = roundDiv(wanted * hours, 1000n);
+    wantedTotal = roundDiv(wanted * time.n, time.d);
     working.push(
       step(
         "Compared with the pay you wanted",
@@ -153,7 +203,8 @@ export function computeJobCheck(input: JobCheckInput): JobCheckResult {
     feesCents: toSafe(fees, "fees"),
     materialsCents: toSafe(mat, "materials"),
     otherCostsCents: toSafe(other, "other costs"),
-    hours: scaledToNumber(hours, 3, "hours"),
+    hours: scaledToNumber(roundDiv(time.n * 1000n, time.d), 3, "hours"),
+    minutes: time.d === 60n ? toSafe(time.n, "minutes") : null,
     overheadPerHourCents: toSafe(ovh, "overhead per hour"),
     overheadCents: toSafe(overhead, "overhead"),
     leftOverCents: toSafe(net, "left over"),

@@ -2,7 +2,7 @@
 export { ENGINE_VERSION, type WorkingStep, type Working } from "./working";
 export { EngineError, isEngineError, type EngineErrorCode } from "./errors";
 export { MAX_INPUT_CENTS, QUANTITY_PLACES, PERCENT_PLACES } from "./numbers";
-export { formatCents, parseMoneyToCents } from "./money";
+export { formatCents, parseMoneyToCents, sumCents } from "./money";
 export {
   UNITS,
   UNIT_KEYS,

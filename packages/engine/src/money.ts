@@ -1,5 +1,5 @@
 import { EngineError } from "./errors";
-import { centsText, MAX_INPUT_CENTS, readSignedCents } from "./numbers";
+import { centsText, MAX_INPUT_CENTS, readCents, readSignedCents, requireArray } from "./numbers";
 
 /**
  * Whole cents as text: 123456 is "$1,234.56", 5 is "$0.05", -500 is "-$5.00"
@@ -64,4 +64,27 @@ export function parseMoneyToCents(text: string): number {
     throw new EngineError("NEGATIVE_MONEY", "Money cannot be below zero.", "text");
   }
   return Number(cents);
+}
+
+/**
+ * Adds whole-cent amounts, so no screen adds money itself (expenses, deposits).
+ * Each amount is checked like any other money input (whole cents, zero or more, at most
+ * $1,000,000,000.00; a hole in the list is MISSING_FIELD), and a total over
+ * $1,000,000,000.00 throws MONEY_TOO_LARGE, so the total can be passed to any other engine
+ * function. An empty list is 0.
+ */
+export function sumCents(values: number[]): number {
+  const list = requireArray(values, "values");
+  let total = 0n;
+  list.forEach((v, i) => {
+    total += readCents(v, `values[${i}]`);
+  });
+  if (total > BigInt(MAX_INPUT_CENTS)) {
+    throw new EngineError(
+      "MONEY_TOO_LARGE",
+      `These amounts add up to ${centsText(total)}, more than the $1,000,000,000.00 limit.`,
+      "values",
+    );
+  }
+  return Number(total);
 }

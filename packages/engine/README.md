@@ -118,7 +118,7 @@ function isEngineError(value: unknown): value is EngineError;
 | `OUT_OF_RANGE`        | Over a limit: 52 weeks, 168 hours a week, 100% billable, fee or deposit over 100% |
 | `MARGIN_OUT_OF_RANGE` | A margin not at least 0 and under 100                                             |
 | `ZERO_BILLABLE_HOURS` | Weeks x hours x billable percent is zero                                          |
-| `ZERO_HOURS`          | A job check with 0 hours                                                          |
+| `ZERO_HOURS`          | A job check with 0 hours or 0 minutes                                             |
 | `DUPLICATE_ID`        | Two lines in one list (or two jobs, or two multipliers for a stage) share an id   |
 | `INVALID_ID`          | An id that is not a non-blank string                                              |
 | `INVALID_STAGE`       | A stage key that is blank or not a string                                         |
@@ -466,7 +466,8 @@ interface JobCheckInput {
   materialsCents: number;
   otherCostsCents: number;
   cardFeePercent: number; // 0 to 100, up to 2 places
-  hours: number; // more than 0, up to 3 places
+  hours?: number | null; // more than 0, up to 3 places; give hours or minutes, not both
+  minutes?: number | null; // whole minutes, more than 0, at most 60,000,000; worked as minutes / 60
   shopRate?: { overheadPerHourCents: number; payPerHourCents: number } | null; // e.g. a ShopRateResult
   overheadPerHourCents?: number | null; // wins over shopRate; 0 when neither
   wantedPayPerHourCents?: number | null; // wins over shopRate; no comparison when neither
@@ -476,7 +477,8 @@ interface JobCheckResult {
   feesCents: number; // price x fee / 100, half up
   materialsCents: number;
   otherCostsCents: number;
-  hours: number;
+  hours: number; // as given; with minutes, minutes / 60 half up to 3 places, for showing only
+  minutes: number | null; // the whole minutes when given as minutes, else null
   overheadPerHourCents: number;
   overheadCents: number; // overhead per hour x hours, half up
   leftOverCents: number; // price - fees - materials - other costs - overhead
@@ -500,6 +502,21 @@ const j = computeJobCheck({
   shopRate: computeShopRate(/* the $71.04 rate */),
 });
 // j.leftOverPerHourCents 3213, j.leftOverCents 89950, j.beforeOverheadPerHourCents 4588, j.priceToHitCents 257641
+```
+
+**Hours or minutes.** Give exactly one of `hours` and `minutes` (`null` counts as not
+given). Both is `INVALID_INPUT` (field `"minutes"`); neither is `MISSING_FIELD` (field
+`"hours"`); 0 is `ZERO_HOURS`; minutes that are not whole are `INVALID_INPUT`. With
+`minutes` the time is the exact fraction minutes / 60 everywhere (overhead, per hour,
+wanted pay, price to hit), rounded only at the same points as with hours, so a screen that
+keeps time in whole minutes never rounds it into hours. When the minutes are an exact
+number of thousandths of an hour (a multiple of 3), every money field equals the hours
+form to the cent. The working then writes the time in words, `28 h 8 min`, `28 h` or
+`45 min`, so each step's formula gives its value exactly:
+
+```ts
+computeJobCheck({ ...job, minutes: 1688, shopRate });
+// overhead $13.75 an hour x 28 h 8 min = $386.83; paid per hour $897.67 / 28 h 8 min = $31.91 an hour
 ```
 
 A `ShopRateResult` whose pay share came out at -1 cent (rounding with no pay wanted, see
@@ -631,7 +648,14 @@ canonicalizeQuote({
 ```ts
 function formatCents(cents: number): string;
 function parseMoneyToCents(text: string): number;
+function sumCents(values: number[]): number;
 ```
+
+`sumCents` adds whole-cent amounts (expenses, deposits) so no screen adds money itself. Each
+amount is checked like any other money input (`values[2]` names a bad one: whole cents, zero
+or more, at most $1,000,000,000.00, a hole is `MISSING_FIELD`). A total over
+$1,000,000,000.00 throws `MONEY_TOO_LARGE` (field `"values"`), so the total can be passed to
+any other engine function. `sumCents([])` is `0`.
 
 `formatCents` writes whole cents as `"$1,234.56"`; below zero it puts a plain hyphen-minus
 before the dollar sign, `-500` is `"-$5.00"`; `-0` is `"$0.00"`. It throws for NaN,
@@ -678,6 +702,9 @@ Also exported: `MAX_INPUT_CENTS` (100,000,000,000), `QUANTITY_PLACES` (3),
     (`MONEY_TOO_LARGE`), so every quote price can be closed out.
   - No quote total changes: every quote 1.0.0 accepted with a price at or under the limit
     gives the same numbers.
+  - Added later, with no result changing for any input that was valid before (so the
+    version stays 1.0.1): `computeJobCheck` takes whole `minutes` as an alternative to
+    `hours` (new result field `minutes`), and `sumCents` adds whole-cent amounts.
 - **1.0.0** (2026-12-05): first version.
 
 ## Worked examples
