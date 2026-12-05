@@ -90,7 +90,19 @@ What the wrapper has already done when your handler runs:
    a repeat gets the first answer back, the same key with another body gets 409. `"required"` refuses a call with no key: use it for anything the
    phone resends after losing signal.
 
-Every answer is JSON with `Cache-Control: no-store`.
+Every answer is JSON with `Cache-Control: no-store`, except a file to save
+(next section).
+
+### Answering with a file
+
+Return a `FileReply(filename, contentType, text)` instead of an object and the
+wrapper answers with the text as a download: `Content-Disposition: attachment`,
+`Cache-Control: no-store`, and the same checks as any route (signed in, same
+site, JSON in, rate limits). The file name may hold only letters, digits and
+`. _ -` (anything else throws), so it can never break the header. Do not use
+`idempotency` with it: a file is never stored as a replayed answer. Screens
+call it with `apiPostFile` and `saveBlob` from `src/lib/api-client.ts`. The
+export (`src/app/api/v1/export/route.ts`) is the example.
 
 `auth` is one of:
 
@@ -168,7 +180,8 @@ await run(async (tx) => {
 
 - Event names are a fixed list, `EVENT_NAMES` in `src/server/events.ts`. Add
   yours there (lower case, words joined by `_`). Today:
-  `shop_rate_saved`, `job_type_created`, `job_type_archived`, `customer_created`.
+  `shop_rate_saved`, `job_type_created`, `job_type_archived`, `customer_created`,
+  `export_made`.
 - Props are a few plain values: numbers, true or false, or short codes such as
   `"1.0.1"` (letters, digits and `_ . : -` only, at most 64 characters, at most
   16 props, keys like `stage_count`). **Never a name, an email, a note or any
@@ -214,3 +227,18 @@ test("the quotes list loads", async ({ page, as }) => {
 5. Creating something takes `idempotency`.
 6. Messages in plain words. No codes, tokens or email addresses in logs.
 7. Redirect targets from the client go through `safeNext`.
+
+## Your data: export, delete, activity
+
+- `POST /api/v1/export` builds one JSON file from `src/server/export-tables.ts`,
+  the one list of what is exported (`INCLUDED`) and what is left out on purpose
+  with its reason (`LEFT_OUT`, and `omit` for single columns). A unit test reads
+  the database catalogue and fails when a table is in neither list, so **a new
+  table needs a line in that file in the same change.** Columns are read from
+  the catalogue at run time, so a new column is exported unless it is listed
+  in `omit`.
+- `POST /api/v1/shop/delete` (owners only) calls `app.delete_shop`. It uses
+  `auth: "user"` because it must end the session with the raw token, then
+  reads the shop and role itself with `resolveShop`.
+- `GET /api/v1/activity` pages `audit_log`. The app cannot write to that table
+  (the database does, by trigger), so there is no helper for it.

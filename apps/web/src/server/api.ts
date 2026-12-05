@@ -57,6 +57,24 @@ export class Reply {
 /** 201 Created with this body. */
 export const created = (body: unknown) => new Reply(201, body);
 
+/**
+ * An answer that is a file to save instead of JSON. The wrapper adds
+ * `Content-Disposition: attachment` and keeps `Cache-Control: no-store`. The
+ * file name is limited to letters, digits and `. _ -`, so it can never break
+ * the header. Not for idempotent routes (the stored answer would be the file).
+ */
+export class FileReply {
+  constructor(
+    readonly filename: string,
+    readonly contentType: string,
+    readonly content: string,
+  ) {
+    if (!/^[A-Za-z0-9._-]{1,100}$/.test(filename)) {
+      throw new Error("A file name may only hold letters, digits and . _ -");
+    }
+  }
+}
+
 const SERVER_ERROR = "Something went wrong on our side. Try again in a moment.";
 
 /**
@@ -425,6 +443,16 @@ function normalize(result: unknown): Reply {
 }
 
 function toResponse(result: unknown): Response {
+  if (result instanceof FileReply) {
+    return new Response(result.content, {
+      status: 200,
+      headers: {
+        "Content-Type": result.contentType,
+        "Content-Disposition": `attachment; filename="${result.filename}"`,
+        "Cache-Control": "no-store",
+      },
+    });
+  }
   const r = normalize(result);
   return json(r.status, r.body, r.headers);
 }
@@ -501,7 +529,9 @@ async function idempotent(
       const replay = await stored(tx);
       if (replay) return replay;
       const inTx: ShopContext = { ...shop, run: (fn) => withUser(tx, shop.user.id, fn) };
-      const reply = normalize(await call(inTx));
+      const answer = await call(inTx);
+      if (answer instanceof FileReply) return toResponse(answer); // a file is never stored
+      const reply = normalize(answer);
       if (reply.status < 300) {
         await tx.query(
           `insert into app.idempotency_keys (org_id, key, request_fingerprint, response_status, response_body)

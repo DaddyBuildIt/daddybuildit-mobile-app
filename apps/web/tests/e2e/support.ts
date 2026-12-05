@@ -29,6 +29,10 @@ export const ROUTES: readonly { path: string; heading: string; as: Visitor }[] =
   { path: "/app/more/shop-rate", heading: "Shop rate", as: "member" },
   { path: "/app/more/kinds", heading: "Kinds of job", as: "member" },
   { path: "/app/more/customers", heading: "Customers", as: "member" },
+  { path: "/app/more/your-data", heading: "Your data", as: "member" },
+  { path: "/app/more/your-data/delete", heading: "Delete your shop", as: "member" },
+  { path: "/app/more/activity", heading: "Activity", as: "member" },
+  { path: "/goodbye", heading: "Your shop is deleted", as: "visitor" },
   { path: "/kit", heading: "UI kit", as: "visitor" },
 ];
 

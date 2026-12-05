@@ -23,6 +23,16 @@ export default async function MorePage() {
           </ButtonLink>
         </div>
       </Card>
+      <Card title="Your data">
+        <div className="stack">
+          <ButtonLink variant="secondary" block href="/app/more/your-data">
+            Export or delete your data
+          </ButtonLink>
+          <ButtonLink variant="secondary" block href="/app/more/activity">
+            Activity
+          </ButtonLink>
+        </div>
+      </Card>
       <Card title="You">
         <Rows
           rows={[

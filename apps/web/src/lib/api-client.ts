@@ -69,3 +69,53 @@ export const apiPut = <T>(path: string, body?: unknown, options?: { idempotencyK
 export const apiPatch = <T>(path: string, body?: unknown) => call<T>("PATCH", path, body);
 
 export const apiDelete = <T>(path: string) => call<T>("DELETE", path);
+
+/** A POST whose answer is a file to save, such as the export. Errors come back as the API's plain error. */
+export async function apiPostFile(
+  path: string,
+  body?: unknown,
+): Promise<{ ok: true; blob: Blob; filename: string } | { ok: false; error: ApiFailure }> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(body ?? {}),
+      credentials: "same-origin",
+      cache: "no-store",
+    });
+  } catch {
+    return { ok: false, error: OFFLINE };
+  }
+  if (!response.ok) {
+    let data: unknown = null;
+    try {
+      data = await response.json();
+    } catch {
+      // Not JSON: a calm message below.
+    }
+    const error = (data as { error?: ApiFailure } | null)?.error;
+    return {
+      ok: false,
+      error:
+        error && typeof error.message === "string"
+          ? error
+          : { code: "server_error", message: "Something went wrong. Try again in a moment." },
+    };
+  }
+  const disposition = response.headers.get("content-disposition") ?? "";
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? "benchbook-export.json";
+  return { ok: true, blob: await response.blob(), filename };
+}
+
+/** Hands a blob to the browser as a download. */
+export function saveBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
+}
