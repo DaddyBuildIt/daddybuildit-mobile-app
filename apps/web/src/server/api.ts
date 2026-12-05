@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { canonicalJson, sha256Hex, withUser, type Db } from "@benchbook/db";
 import { z } from "zod";
 import { readCookie } from "@/lib/session-cookie";
@@ -77,6 +78,25 @@ export class FileReply {
     readonly filename: string,
     readonly contentType: string,
     readonly content: string,
+  ) {
+    if (!/^[A-Za-z0-9._-]{1,100}$/.test(filename)) {
+      throw new Error("A file name may only hold letters, digits and . _ -");
+    }
+  }
+}
+
+/**
+ * An answer that is a file shown in the page or tab (a receipt photo): the
+ * bytes with a content type, `Content-Disposition: inline` under a fixed safe
+ * file name, `X-Content-Type-Options: nosniff` and `Cache-Control: private,
+ * no-store`. Not for idempotent routes. The file name follows the same
+ * letters, digits and `. _ -` rule as FileReply.
+ */
+export class BytesReply {
+  constructor(
+    readonly filename: string,
+    readonly contentType: string,
+    readonly bytes: Uint8Array,
   ) {
     if (!/^[A-Za-z0-9._-]{1,100}$/.test(filename)) {
       throw new Error("A file name may only hold letters, digits and . _ -");
@@ -189,13 +209,13 @@ function parseWith<S extends z.ZodType>(schema: S, value: unknown, what: string)
   throw new ApiError(400, "invalid", first, fields);
 }
 
-/** Reads the body as text, refusing more than `max` bytes without reading the rest. */
-async function readBody(req: Request, max: number): Promise<string> {
+/** Reads the body as bytes, refusing more than `max` bytes without reading the rest. */
+async function readBytes(req: Request, max: number): Promise<Buffer> {
   const tooLarge = () =>
     new ApiError(413, "too_large", "That is more than we can take in one go. Send less.");
   const declared = Number(req.headers.get("content-length") ?? "0");
   if (Number.isFinite(declared) && declared > max) throw tooLarge();
-  if (!req.body) return "";
+  if (!req.body) return Buffer.alloc(0);
   const reader = req.body.getReader();
   const chunks: Uint8Array[] = [];
   let size = 0;
@@ -209,7 +229,12 @@ async function readBody(req: Request, max: number): Promise<string> {
     }
     chunks.push(value);
   }
-  return new TextDecoder("utf-8", { fatal: false }).decode(Buffer.concat(chunks));
+  return Buffer.concat(chunks);
+}
+
+/** Reads the body as text, refusing more than `max` bytes without reading the rest. */
+async function readBody(req: Request, max: number): Promise<string> {
+  return new TextDecoder("utf-8", { fatal: false }).decode(await readBytes(req, max));
 }
 
 // ---------------------------------------------------------------------------
@@ -263,6 +288,8 @@ interface BaseContext<B, Q, P> {
   req: Request;
   /** The parsed body (undefined when the route has no body schema). */
   body: B;
+  /** The raw body, only on a route with `raw` (otherwise undefined). */
+  bytes: Uint8Array | undefined;
   query: Q;
   params: P;
 }
@@ -312,6 +339,16 @@ export interface RouteSpec<
   rateLimit?: A extends "none" ? "signIn" | "approve" | "public" : never;
   /** Largest body accepted, in bytes. Default 16 KB. */
   maxBodyBytes?: number;
+  /**
+   * For a route whose body is a file, not JSON (a receipt photo): the handler
+   * gets the bytes as `bytes`, up to `maxBytes` (413 above that), and the
+   * JSON-only rule is lifted for this route alone. Everything else still
+   * applies: signed in with a shop, the same-site check (a page on another
+   * site cannot make the browser send our Origin), the rate limits and the
+   * error shape. Content-Type is never trusted: the handler looks at the
+   * bytes. `body` is not used with it.
+   */
+  raw?: { maxBytes: number };
   handler: (ctx: HandlerContext<A, Out<B>, Out<Q>, Out<P>>) => Promise<unknown>;
 }
 
@@ -356,7 +393,7 @@ function define<
             "This request did not come from Benchbook, so it was refused.",
           );
         }
-        if (!isJson(req)) {
+        if (!spec.raw && !isJson(req)) {
           throw new ApiError(415, "json_only", "Please send this as JSON.");
         }
       }
@@ -381,7 +418,12 @@ function define<
 
       // Body, query and params, parsed before anything uses them.
       let rawBody: unknown = undefined;
-      if (changing) {
+      let bytes: Uint8Array | undefined;
+      if (changing && spec.raw) {
+        bytes = await readBytes(req, spec.raw.maxBytes);
+        // A repeat of the same Idempotency-Key must carry the same bytes: compare their hash.
+        rawBody = { bytesSha256: createHash("sha256").update(bytes).digest("hex") };
+      } else if (changing) {
         const text = await readBody(req, spec.maxBodyBytes ?? DEFAULT_MAX_BODY);
         if (text.trim() !== "") {
           try {
@@ -391,14 +433,14 @@ function define<
           }
         }
       }
-      const body = spec.body ? parseWith(spec.body, rawBody ?? {}, "body") : undefined;
+      const body = spec.body && !spec.raw ? parseWith(spec.body, rawBody ?? {}, "body") : undefined;
       const query = spec.query
         ? parseWith(spec.query, Object.fromEntries(url.searchParams), "query")
         : undefined;
       const params = spec.params
         ? parseWith(spec.params, (await context?.params) ?? {}, "params")
         : undefined;
-      const base = { req, body, query, params };
+      const base = { req, body, bytes, query, params };
       // The types above make sure each route gets the context its `auth` promises.
       const handler = spec.handler as (ctx: object) => Promise<unknown>;
 
@@ -448,6 +490,17 @@ function normalize(result: unknown): Reply {
 }
 
 function toResponse(result: unknown): Response {
+  if (result instanceof BytesReply) {
+    return new Response(Buffer.from(result.bytes), {
+      status: 200,
+      headers: {
+        "Content-Type": result.contentType,
+        "Content-Disposition": `inline; filename="${result.filename}"`,
+        "X-Content-Type-Options": "nosniff",
+        "Cache-Control": "private, no-store",
+      },
+    });
+  }
   if (result instanceof FileReply) {
     return new Response(result.content, {
       status: 200,
@@ -535,7 +588,8 @@ async function idempotent(
       if (replay) return replay;
       const inTx: ShopContext = { ...shop, run: (fn) => withUser(tx, shop.user.id, fn) };
       const answer = await call(inTx);
-      if (answer instanceof FileReply) return toResponse(answer); // a file is never stored
+      // A file is never stored as a replayed answer.
+      if (answer instanceof FileReply || answer instanceof BytesReply) return toResponse(answer);
       const reply = normalize(answer);
       if (reply.status < 300) {
         // An answer with a secret shown once stores its replay body instead (see Reply).
@@ -567,7 +621,7 @@ export const api = {
     Q extends Schema | undefined = undefined,
     P extends Schema | undefined = undefined,
   >(
-    spec: Omit<RouteSpec<A, undefined, Q, P>, "body" | "idempotency" | "maxBodyBytes">,
+    spec: Omit<RouteSpec<A, undefined, Q, P>, "body" | "idempotency" | "maxBodyBytes" | "raw">,
   ) => define("GET", spec as RouteSpec<A, undefined, Q, P>),
   post: <
     A extends Auth,

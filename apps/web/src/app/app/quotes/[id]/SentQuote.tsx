@@ -15,6 +15,7 @@ import {
   type SentInfo,
 } from "@/lib/sending";
 import { useIdempotencyKey } from "@/lib/use-idempotency-key";
+import { StartJobButton } from "../../jobs/StartJobButton";
 import { LinkReveal } from "./LinkReveal";
 
 const TONE: Record<QuoteStatus, ChipTone> = {
@@ -225,7 +226,16 @@ export function SentQuote({
           ) : (
             <p>This quote is approved.</p>
           )}
-          {!info.hasJob ? <p className="bb-help">It is ready to start as a job.</p> : null}
+          {!info.hasJob ? (
+            <div className="stack">
+              <p className="bb-help">It is ready to start as a job.</p>
+              <StartJobButton quoteId={detail.id} />
+            </div>
+          ) : info.jobId ? (
+            <ButtonLink variant="secondary" href={`/app/jobs/${info.jobId}`}>
+              Open the job
+            </ButtonLink>
+          ) : null}
         </Card>
       ) : null}
 

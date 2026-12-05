@@ -2,7 +2,11 @@ import { formatCents } from "@benchbook/engine";
 import type { Metadata } from "next";
 import { BigNumber, ButtonLink, Card, Checklist, LinkList, PageHeader, StatusChip } from "@/ui";
 import { formatDay } from "@/lib/format-time";
+import { formatMinutes } from "@/lib/quotes";
 import { requireShop } from "@/server/context";
+import { listInProgress, listReadyQuotes } from "@/server/jobs/store";
+import { ReadyToStart } from "./jobs/ReadyToStart";
+import { TodayTimer } from "./TodayTimer";
 
 export const metadata: Metadata = { title: "Today" };
 
@@ -15,18 +19,10 @@ interface Waiting {
   live_links: number;
 }
 
-interface Ready {
-  id: string;
-  title: string;
-  customer_name: string | null;
-  price_cents: number;
-  deposit_cents: number;
-}
-
 export default async function TodayPage() {
   // Each page checks for itself: a layout does not run again on every move between tabs.
-  const { shop, run } = await requireShop();
-  const { rateCents, kinds, waiting, ready } = await run(async (tx) => {
+  const { shop, user, run } = await requireShop();
+  const { rateCents, kinds, waiting, ready, working } = await run(async (tx) => {
     const rate = await tx.query<{ rate_cents: number }>(
       "select rate_cents from app.rate_settings where org_id = $1 and is_current limit 1",
       [shop.id],
@@ -52,49 +48,46 @@ export default async function TodayPage() {
         limit 20`,
       [shop.id],
     );
-    // Approved quotes with no job yet: ready to start.
-    const ready = await tx.query<Ready>(
-      `select q.id, q.title, c.name as customer_name, v.price_cents, v.deposit_cents
-         from app.quotes q
-         left join app.customers c on c.org_id = q.org_id and c.id = q.customer_id
-         join lateral (
-           select price_cents, deposit_cents from app.quote_versions
-            where org_id = q.org_id and quote_id = q.id and sent_at is not null
-            order by version_no desc limit 1
-         ) v on true
-        where q.org_id = $1 and q.status = 'approved'
-          and not exists (select 1 from app.jobs j where j.org_id = q.org_id and j.quote_id = q.id)
-        order by q.updated_at desc, q.id
-        limit 20`,
-      [shop.id],
-    );
     return {
       rateCents: rate.rows[0]?.rate_cents ?? null,
       kinds: live.rows[0]!.n,
       waiting: waiting.rows,
-      ready: ready.rows,
+      // Approved quotes with no job yet, and the jobs being worked on.
+      ready: await listReadyQuotes(tx, shop.id),
+      working: await listInProgress(tx, shop.id),
     };
   });
   const setUp = rateCents !== null && kinds > 0;
-  const hasQuotes = waiting.length > 0 || ready.length > 0;
+  const hasQuotes = waiting.length > 0 || ready.length > 0 || working.length > 0;
 
   return (
     <>
+      <TodayTimer
+        userId={user.id}
+        shopId={shop.id}
+        titles={Object.fromEntries(working.map((j) => [j.id, j.title]))}
+      />
       <PageHeader title="Today" subtitle="What needs you right now." />
       {ready.length > 0 ? (
         <Card title="Approved, ready to start">
+          <ReadyToStart label="Approved, ready to start" quotes={ready} />
+        </Card>
+      ) : null}
+      {working.length > 0 ? (
+        <Card title="In progress">
           <LinkList
-            label="Approved, ready to start"
-            items={ready.map((q) => ({
-              id: q.id,
-              href: `/app/quotes/${q.id}`,
-              label: q.title,
-              detail: q.customer_name ?? "No customer",
+            label="In progress"
+            items={working.map((j) => ({
+              id: j.id,
+              href: `/app/jobs/${j.id}`,
+              label: j.title,
+              detail: j.customerName ?? "No customer",
               aside: (
                 <>
-                  <StatusChip tone="good">Approved</StatusChip>
-                  <span>{formatCents(q.price_cents)}</span>
-                  {q.deposit_cents > 0 ? <span>{formatCents(q.deposit_cents)} deposit</span> : null}
+                  <StatusChip tone="info">
+                    {j.status === "open" ? "No time logged yet" : "In progress"}
+                  </StatusChip>
+                  <span>{formatMinutes(j.loggedMinutes)} logged</span>
                 </>
               ),
             }))}

@@ -129,6 +129,8 @@ export interface CallOptions {
   body?: unknown;
   /** A raw body, sent as is. */
   rawBody?: string;
+  /** Raw bytes (a photo), sent as is. */
+  bytes?: Uint8Array;
   token?: string;
   headers?: Record<string, string>;
   params?: Record<string, string>;
@@ -138,7 +140,9 @@ export interface CallOptions {
 
 /** Builds the Request a browser on our own page would send, and calls the handler. */
 export function call(handler: Handler, path: string, options: CallOptions = {}) {
-  const method = options.method ?? (options.body !== undefined || options.rawBody ? "POST" : "GET");
+  const method =
+    options.method ??
+    (options.body !== undefined || options.rawBody || options.bytes ? "POST" : "GET");
   const headers = new Headers(options.headers);
   if (!options.bare) {
     if (!headers.has("sec-fetch-site")) headers.set("sec-fetch-site", "same-origin");
@@ -152,9 +156,14 @@ export function call(handler: Handler, path: string, options: CallOptions = {}) 
   const body =
     method === "GET"
       ? undefined
-      : (options.rawBody ??
+      : (options.bytes ??
+        options.rawBody ??
         (options.body === undefined ? undefined : JSON.stringify(options.body)));
-  const req = new Request(`${APP_URL}${path}`, { method, headers, body });
+  const req = new Request(`${APP_URL}${path}`, {
+    method,
+    headers,
+    body: body as BodyInit | undefined,
+  });
   return handler(req, { params: Promise.resolve(options.params ?? {}) });
 }
 

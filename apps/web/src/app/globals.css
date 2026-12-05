@@ -230,3 +230,44 @@ main:focus {
   border-bottom: 0;
   padding-bottom: 0;
 }
+
+/* Jobs: the timer, time by stage, entries and expenses. */
+.bb-clock {
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 2.25rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.bb-btn--big {
+  min-height: calc(var(--touch) * 1.5);
+  font-size: 1.25rem;
+}
+.bb-struck {
+  text-decoration: line-through;
+  color: var(--muted);
+}
+.bb-standing--warn {
+  color: var(--warn);
+  font-weight: 800;
+}
+.bb-standing--good {
+  color: var(--good);
+  font-weight: 700;
+}
+.bb-folded > summary {
+  min-height: var(--touch);
+  display: flex;
+  align-items: center;
+  font-weight: 800;
+  cursor: pointer;
+}
+.bb-folded[open] > summary {
+  margin-bottom: var(--space-3);
+}
+.bb-copyfield {
+  overflow-wrap: anywhere;
+  font-size: 0.95rem;
+}

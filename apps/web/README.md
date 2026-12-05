@@ -322,3 +322,36 @@ yet: the upload route and the `files` rows come with the job screens.
   the sniffed `contentType` and `ext`, write the `files` row (`storage_path` is
   the relative path), and serve photos back only through a signed-in route that
   checks the shop, never from a public folder.
+
+## Jobs
+
+A job is made from an approved quote and holds the time, expenses, deposit and
+state of the work. Closing out and change orders come in later slices.
+
+Routes (all need a signed-in shop member; another shop's job or file is 404):
+
+- `POST /api/v1/jobs` `{quoteId}`, `GET /api/v1/jobs`, `GET /api/v1/jobs/[id]`.
+- `POST /api/v1/jobs/[id]/time-entries`, the route the outbox sends to (see
+  `src/lib/offline/README.md`), and `.../time-entries/[entryId]/replace` to fix
+  one.
+- `POST /api/v1/jobs/[id]/expenses`, `PATCH` and `DELETE .../expenses/[expenseId]`.
+- `POST /api/v1/jobs/[id]/receipts` takes the raw image bytes (the `raw` option
+  of `api`); `GET /api/v1/files/[id]` gives a photo back.
+- `POST /api/v1/jobs/[id]/deposit` and `POST /api/v1/jobs/[id]/status`.
+
+Rules: money is whole cents and time whole minutes, added up in
+`@benchbook/engine`, never in a route or screen. Time entries are never
+changed; a fix adds a new entry and marks the old one replaced. Server code is
+in `src/server/jobs/`, shared types and wording in `src/lib/jobs.ts`.
+
+Screens: the Jobs tab (`/app/jobs`), the job screen (`/app/jobs/[id]`), and on
+Today a running-timer card, "Start the job" buttons and an "In progress" list.
+
+How the offline pieces are wired: the job screen's timer card uses `useTimer`
+and the add-by-hand card uses `addManualEntry`, both writing to the outbox with
+`timeEntriesPath(jobId)`. `useOutbox` sends them, and `SyncNote` says what is
+waiting. `useWaitingEntries` lists the waiting items for this job so they show
+in the entries and the stage totals, marked "waiting to send", and the screen
+reloads the job when the outbox finishes. The timer card on Today (`TodayTimer`)
+reads the same stored timer. The entry's `clientId` is its outbox item id and
+its Idempotency-Key, so a resend never saves it twice.
