@@ -35,6 +35,11 @@ export interface PublicQuote {
   approvedAt: string | null;
   /** The shop's time zone (an IANA name), for showing the times above the way the shop would. */
   shopTimeZone: string;
+  /**
+   * For a change to a job the customer already said yes to: the maker's reason
+   * and the total before the change. Null for a first quote.
+   */
+  change: { reason: string; earlierTotalCents: number } | null;
 }
 
 /** True when the text has the shape of a link token. Says nothing about whether it works. */
@@ -69,9 +74,12 @@ export async function readPublicQuote(token: string): Promise<PublicQuote | null
         link_expires_at: Date;
         approved_at: Date | null;
         shop_time_zone: string;
+        change_reason: string | null;
+        earlier_total_cents: number | null;
       }>(
         `select shop_name, quote_title, lines, total_cents, deposit_cents, payment_link,
-                consent_wording, fingerprint, link_expires_at, approved_at, shop_time_zone
+                consent_wording, fingerprint, link_expires_at, approved_at, shop_time_zone,
+                change_reason, earlier_total_cents
            from app.public_quote_by_token_hash($1)`,
         [sha256Hex(token)],
       );
@@ -99,6 +107,10 @@ export async function readPublicQuote(token: string): Promise<PublicQuote | null
     linkExpiresAt: row.link_expires_at.toISOString(),
     approvedAt: row.approved_at ? row.approved_at.toISOString() : null,
     shopTimeZone: row.shop_time_zone,
+    change:
+      row.change_reason !== null && row.earlier_total_cents !== null
+        ? { reason: row.change_reason, earlierTotalCents: row.earlier_total_cents }
+        : null,
   };
 }
 

@@ -1,11 +1,18 @@
 "use client";
 
-import { formatCents, markupFromMargin, unitLabel, type FinalRounding } from "@benchbook/engine";
+import {
+  ENGINE_VERSION,
+  formatCents,
+  markupFromMargin,
+  unitLabel,
+  type FinalRounding,
+} from "@benchbook/engine";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Button,
+  ButtonLink,
   ButtonRow,
   Card,
   NumberInput,
@@ -99,9 +106,12 @@ export function QuoteBuilder({
       ? `Your shop rate changed since you last worked on this quote, so the price is now ${formatCents(first.result.priceCents)}. It was ${formatCents(was)}.`
       : undefined;
   });
-  const startDirty = useRef(notice !== undefined);
+  // A draft priced by an older engine is saved again at once, so its fingerprint carries the
+  // engine that will check it when it is sent.
+  const [olderEngine] = useState(() => detail.version.engineVersion !== ENGINE_VERSION);
+  const startDirty = useRef(notice !== undefined || olderEngine);
   const [save, setSave] = useState<Save>(
-    notice !== undefined ? { kind: "saving" } : { kind: "saved" },
+    notice !== undefined || olderEngine ? { kind: "saving" } : { kind: "saved" },
   );
 
   /** Every change to the form goes through here, so the status says "Saving" at once. */
@@ -229,11 +239,11 @@ export function QuoteBuilder({
   const canApplyLessons = Object.keys(lessons).length > 0;
   function useLessons() {
     if (!canApplyLessons) return;
-    const applied = applyLessons(form.labour, lessons, form.lessonsApplied);
+    const applied = applyLessons(form.labour, lessons, form.lessonsApplied, form.rawMinutes);
     // The update reads the newest form, so a second press that sneaks in finds the lessons used.
     setForm((f) => {
-      const again = applyLessons(f.labour, lessons, f.lessonsApplied);
-      return { ...f, labour: again.labour, lessonsApplied: again.applied };
+      const again = applyLessons(f.labour, lessons, f.lessonsApplied, f.rawMinutes);
+      return { ...f, labour: again.labour, lessonsApplied: again.applied, rawMinutes: again.raw };
     });
     setLessonsDone(applied.changes);
     setEpoch((n) => n + 1);
@@ -291,9 +301,17 @@ export function QuoteBuilder({
           : `Not saved: ${save.reason}`;
   const canRetry = !(mustFix && edited) && save.kind === "failed" && save.retry;
 
+  const change = detail.change ?? null;
+
   return (
     <>
       {notice ? <Notice tone="info">{notice}</Notice> : null}
+      {change ? (
+        <Notice tone="info" title="A change to a job">
+          <span className="bb-break">Why: {change.reason}</span> The job keeps the version it has
+          until your customer approves this one. Change what you need, then preview and send it.
+        </Notice>
+      ) : null}
 
       <Card title="The job">
         <div className="stack">
@@ -590,28 +608,41 @@ export function QuoteBuilder({
         </div>
       </Card>
 
-      <Card title="Delete this quote">
-        {confirmDelete ? (
+      {change ? (
+        <Card title="Not going ahead?">
           <div className="stack">
-            <Notice tone="warning">
-              Delete this quote? It is gone for good. A quote you have sent cannot be deleted.
-            </Notice>
-            {deleteProblem ? <Notice tone="error">{deleteProblem}</Notice> : null}
-            <ButtonRow>
-              <Button variant="danger" loading={deleting} onClick={() => void removeQuote()}>
-                Yes, delete this quote
-              </Button>
-              <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
-                Keep this quote
-              </Button>
-            </ButtonRow>
+            <p className="bb-help">
+              Drop this change from the job&apos;s page. The job keeps the version it has.
+            </p>
+            <ButtonLink variant="secondary" href={`/app/jobs/${change.jobId}`}>
+              Open the job
+            </ButtonLink>
           </div>
-        ) : (
-          <Button variant="secondary" onClick={() => setConfirmDelete(true)}>
-            Delete this quote
-          </Button>
-        )}
-      </Card>
+        </Card>
+      ) : (
+        <Card title="Delete this quote">
+          {confirmDelete ? (
+            <div className="stack">
+              <Notice tone="warning">
+                Delete this quote? It is gone for good. A quote you have sent cannot be deleted.
+              </Notice>
+              {deleteProblem ? <Notice tone="error">{deleteProblem}</Notice> : null}
+              <ButtonRow>
+                <Button variant="danger" loading={deleting} onClick={() => void removeQuote()}>
+                  Yes, delete this quote
+                </Button>
+                <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+                  Keep this quote
+                </Button>
+              </ButtonRow>
+            </div>
+          ) : (
+            <Button variant="secondary" onClick={() => setConfirmDelete(true)}>
+              Delete this quote
+            </Button>
+          )}
+        </Card>
+      )}
 
       <ReadoutBar
         label="Your price"

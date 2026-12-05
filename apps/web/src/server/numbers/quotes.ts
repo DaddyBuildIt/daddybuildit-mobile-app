@@ -1,18 +1,27 @@
 import "server-only";
 import type { Db } from "@benchbook/db";
 import type { QuoteFigures, QuoteState } from "@benchbook/engine";
+import { notDropped } from "@/server/quotes/live";
 
 /**
  * The shop's quotes that were sent, as the engine reads them: status, kind of
- * work, the price of the newest sent version, when it was first sent and when
- * the customer said yes.
+ * work, the price, when it was first sent and when the customer said yes.
  *
  * A quote that is still waiting is always listed. The others are listed when
  * they were first sent inside the period.
  *
- * "When the customer said yes" is the customer's own approval time. A quote the
- * maker marked approved by hand has no approval row, so the time of that change
- * (the quote's last update, which an approved quote cannot move past) stands in.
+ * A quote that has a job is won, whatever its status says. While a change to
+ * the job is being written or is waiting for the customer, the quote itself
+ * is a draft or sent again (see server/jobs/change-orders.ts), but the work
+ * was won when the job started, and its price is the price of the version
+ * the job is on. A quote with no job takes the price of its newest sent
+ * version. The version of a dropped change never counts.
+ *
+ * "When the customer said yes" is the customer's own first approval. A quote
+ * the maker marked approved by hand has no approval row, so the time of that
+ * change (the quote's last update) stands in. Either way it is never later
+ * than the moment the job started: a later change to the job moves the
+ * quote's last update and can add an approval, and neither is the first yes.
  */
 export async function readQuotes(
   tx: Db,
@@ -27,17 +36,22 @@ export async function readQuotes(
     first_sent_ms: string;
     approved_ms: string | null;
   }>(
-    `select q.status, q.job_type_id as kind_id, t.name as kind_name, v.price_cents,
+    `select case when j.id is not null then 'approved' else q.status end as status,
+            q.job_type_id as kind_id, t.name as kind_name, v.price_cents,
             (extract(epoch from f.first_sent) * 1000)::bigint::text as first_sent_ms,
-            case when q.status = 'approved'
-                 then (extract(epoch from coalesce(a.approved_at, q.updated_at)) * 1000)::bigint::text
+            case when j.id is not null or q.status = 'approved'
+                 then (extract(epoch from least(coalesce(a.approved_at, q.updated_at), j.created_at))
+                       * 1000)::bigint::text
             end as approved_ms
        from app.quotes q
+       left join app.jobs j on j.org_id = q.org_id and j.quote_id = q.id
        left join app.job_types t on t.org_id = q.org_id and t.id = q.job_type_id
        join lateral (
-         select price_cents from app.quote_versions
-          where org_id = q.org_id and quote_id = q.id and sent_at is not null
-          order by version_no desc limit 1
+         select sv.price_cents from app.quote_versions sv
+          where sv.org_id = q.org_id and sv.quote_id = q.id
+            and case when j.id is not null then sv.id = j.quote_version_id
+                     else sv.sent_at is not null and ${notDropped("sv")} end
+          order by sv.version_no desc limit 1
        ) v on true
        join lateral (
          select min(sent_at) as first_sent from app.quote_versions
@@ -50,8 +64,9 @@ export async function readQuotes(
           where ap.org_id = q.org_id and av.quote_id = q.id
        ) a on true
       where q.org_id = $1
-        and q.status in ('sent', 'approved', 'declined', 'expired', 'cancelled')
-        and (q.status = 'sent' or $2::int is null
+        and (j.id is not null
+             or q.status in ('sent', 'approved', 'declined', 'expired', 'cancelled'))
+        and ((j.id is null and q.status = 'sent') or $2::int is null
              or f.first_sent >= now() - make_interval(days => $2::int))
       order by f.first_sent, q.id`,
     [shopId, periodDays],

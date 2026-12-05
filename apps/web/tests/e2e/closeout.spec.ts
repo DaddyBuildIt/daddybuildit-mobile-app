@@ -297,7 +297,7 @@ test.describe("what the jobs taught", () => {
     await buttons(page, "Yes, close out this job").click();
     await expect(page.getByRole("heading", { name: "What this job taught you" })).toBeVisible();
     await expect(
-      page.getByText("Milling took 1.3 times what you quoted, over 3 closed jobs."),
+      page.getByText("Milling took 1.3 times your own estimate, over 3 closed jobs."),
     ).toBeVisible();
     const offers = page.getByRole("list", { name: "Suggestions for Dining table" });
     await expect(offers).toContainText("Table one (1.3 times)");
@@ -312,7 +312,7 @@ test.describe("what the jobs taught", () => {
     await page.reload();
     await settle(page);
     await expect(
-      page.getByText("Milling took 1.3 times what you quoted, over 3 closed jobs."),
+      page.getByText("Milling took 1.3 times your own estimate, over 3 closed jobs."),
     ).toBeVisible();
 
     await page.getByRole("button", { name: "Accept Milling" }).click();
@@ -357,6 +357,8 @@ test.describe("what the jobs taught", () => {
     await expect(page.getByLabel("Milling minutes")).toHaveValue("15");
     const stored = (await api(page, "get", `/api/v1/quotes/${quote.id}`, undefined, 200)).quote;
     expect(stored.version.input.lessonsApplied).toEqual({ l2: 1.3 });
+    // What the maker typed before the lesson is kept, so suggestions judge their own estimate.
+    expect(stored.version.input.rawMinutes).toEqual({ l2: 150 });
     expect(stored.version.result.labourMinutes).toBe(255);
   });
 

@@ -76,6 +76,9 @@ describe("1. a stage with no time logged does not drag a suggestion down", () =>
         jobIds: ["A", "B", "D"],
         ratios: [1.2, 1.1, 1.3],
         skippedJobIds: ["C", "E"],
+
+        inUse: 1,
+        worthOffering: true,
       },
     ]);
     expect(r.tooFewJobs).toEqual([]);
@@ -262,7 +265,7 @@ describe("3. a quote's price can always be closed out", () => {
 });
 
 describe("the engine version", () => {
-  test("is 1.0.1, because suggestion results changed", () => {
-    expect(ENGINE_VERSION).toBe("1.0.1");
+  test("moved on from 1.0.1 (suggestion results changed then) to 1.1.0 (lessons-hold.test.ts)", () => {
+    expect(ENGINE_VERSION).toBe("1.1.0");
   });
 });

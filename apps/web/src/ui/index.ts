@@ -7,6 +7,7 @@ export {
   type ButtonProps,
   type ButtonVariant,
 } from "./Button";
+export { ChangeSummary, priceDifferenceText, type ChangeSummaryProps } from "./ChangeSummary";
 export { cx } from "./cx";
 export {
   BigNumber,

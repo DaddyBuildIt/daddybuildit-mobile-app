@@ -33,8 +33,10 @@ const approve = (token: string, fingerprint: string, name = "Morgan Placeholder"
 
 const SHOWN = [
   "approved_at",
+  "change_reason",
   "consent_wording",
   "deposit_cents",
+  "earlier_total_cents",
   "fingerprint",
   "lines",
   "link_expires_at",
@@ -57,6 +59,9 @@ describe("reading a quote by its link", () => {
     expect(q.quote_title).toBe("Walnut wall of shelves");
     expect(q.fingerprint).toBe(seed.shopA.sent.fingerprint);
     expect(q.approved_at).toBeNull();
+    // A first quote, not a change to a job.
+    expect(q.change_reason).toBeNull();
+    expect(q.earlier_total_cents).toBeNull();
     const version = await one<{ price_cents: number; deposit_cents: number }>(
       db,
       "select price_cents, deposit_cents from app.quote_versions where id = $1",

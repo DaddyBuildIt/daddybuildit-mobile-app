@@ -4,6 +4,7 @@ import {
   computeCloseout,
   computeJobCheck,
   isEngineError,
+  rawEstimate,
   sumCents,
   type JobCheckResult,
   type StageMinutes,
@@ -46,6 +47,31 @@ export function quotedStageMinutes(result: StoredResult): StageMinutes {
     }
   }
   return out;
+}
+
+/**
+ * The maker's own estimate by stage on a quote version, before any lesson from past jobs
+ * (the engine's `rawEstimate` over the stored engine input). Exact for versions that kept
+ * what the maker typed (`rawMinutes`); worked back from the quoted minutes and
+ * `lessonsApplied` for older ones. Null when the stored input cannot be read.
+ */
+export function estimateOf(engineInput: unknown): StageMinutes | null {
+  const input = engineInput as {
+    labour?: unknown;
+    lessonsApplied?: unknown;
+    rawMinutes?: unknown;
+  } | null;
+  if (!input || typeof input !== "object" || !Array.isArray(input.labour)) return null;
+  try {
+    return rawEstimate({
+      labour: input.labour as { id: string; stage: string; minutes: number }[],
+      lessonsApplied: (input.lessonsApplied ?? null) as Record<string, number> | null,
+      rawMinutes: (input.rawMinutes ?? null) as Record<string, number> | null,
+    }).minutesByStage;
+  } catch (e) {
+    if (isEngineError(e)) return null;
+    throw e;
+  }
 }
 
 const whole = (value: unknown): number =>

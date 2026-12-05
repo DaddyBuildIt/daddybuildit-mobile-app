@@ -445,7 +445,7 @@ describe("edges that are easy to get wrong", () => {
   test("canonical string", () => {
     const s = canonicalizeQuote(QUOTE);
     expect(s).toBe(
-      '{"depositPercent":null,"engineVersion":"1.0.1","extras":[{"amountCents":5000,"id":"e1","name":"Delivery"}],' +
+      '{"depositPercent":null,"engineVersion":"1.1.0","extras":[{"amountCents":5000,"id":"e1","name":"Delivery"}],' +
         '"finalRounding":"dollar","labour":[{"id":"l1","minutes":120,"stage":"joinery"}],"marginPercent":30,' +
         '"materials":[{"id":"m1","name":"Walnut","quantity":10,"unit":"board_foot","unitCostCents":1400,"wastePercent":15}],' +
         '"shopRateCents":7104}',

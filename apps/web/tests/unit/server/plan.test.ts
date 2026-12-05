@@ -3,6 +3,7 @@ import type { DbConnection } from "@benchbook/db";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GET as planRoute } from "@/app/api/v1/plan/route";
 import { POST as startJobRoute, GET as listJobsRoute } from "@/app/api/v1/jobs/route";
+import { POST as startChangeRoute } from "@/app/api/v1/jobs/[id]/change-orders/route";
 import { GET as getJobRoute } from "@/app/api/v1/jobs/[id]/route";
 import { POST as closeOutRoute } from "@/app/api/v1/jobs/[id]/close-out/route";
 import { POST as addExpenseRoute } from "@/app/api/v1/jobs/[id]/expenses/route";
@@ -401,6 +402,33 @@ describe("the limit, enforced and at the limit", () => {
     // Closing out the running job works, and the count goes up.
     expect((await closeJobOut(a, jobId)).status).toBe(201);
     expect((await plan(a)).closedJobs).toBe(2);
+  });
+
+  it("still sends a change to a job that is already running, and still refuses a new quote", async () => {
+    // A job started while the shop was under the limit.
+    settings(false);
+    const jobId = await startedJob(a, "Alder job that changes");
+    settings(true);
+    const started = await call(startChangeRoute, `/api/v1/jobs/${jobId}/change-orders`, {
+      token: a,
+      params: ctx(jobId),
+      body: { reason: "Customer asked for a shelf" },
+      headers: key(),
+    });
+    expect(started.status).toBe(201);
+    const quoteId = (await json(started)).quoteId as string;
+    const fingerprint = (
+      await db.query<{ fingerprint: string }>(
+        "select fingerprint from app.quote_versions where quote_id = $1 order by version_no desc limit 1",
+        [quoteId],
+      )
+    ).rows[0]!.fingerprint;
+    const sent = await send(a, { id: quoteId, fingerprint });
+    expect(sent.status).toBe(201);
+    // Another shop's job does not open the door, and neither does an id that is not an id.
+    expect((await send(a, draftReady)).status).toBe(402);
+    const bad = await send(a, { id: "not-an-id", fingerprint });
+    expect(bad.status).toBe(402);
   });
 
   it("a repeat of a send that already worked still gets its stored answer", async () => {

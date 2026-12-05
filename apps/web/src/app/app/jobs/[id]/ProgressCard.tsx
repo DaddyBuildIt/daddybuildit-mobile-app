@@ -10,6 +10,8 @@ import {
   standingText,
   type JobStanding,
 } from "@/lib/closeout";
+import { openChange } from "@/lib/change-orders";
+import { formatDay } from "@/lib/format-time";
 import type { JobEnv } from "./env";
 
 const CHIP: Record<JobStanding["state"], { tone: ChipTone; text: string }> = {
@@ -23,6 +25,10 @@ const CHIP: Record<JobStanding["state"], { tone: ChipTone; text: string }> = {
  * words. Time by stage is in the card below; this one adds materials and
  * extras, what each hour has paid so far, and one sentence on whether the job
  * is on track. All numbers come from the engine through the job's `progress`.
+ *
+ * When a change to the job was approved, the numbers are against the changed
+ * quote, and a note says so. While a change is waiting, they stay against the
+ * version the job has, and a note says that too.
  */
 export function ProgressCard({ env }: { env: JobEnv }) {
   const { job, waiting } = env;
@@ -33,6 +39,10 @@ export function ProgressCard({ env }: { env: JobEnv }) {
   const chip = CHIP[standing.state];
   const check = p.check;
   const done = job.status === "done";
+  const waitingChange = openChange(job.changeOrders);
+  const changedBy = job.changeOrders.find(
+    (c) => c.state === "approved" && c.versionNo === job.versionNo,
+  );
 
   return (
     <Card title="How the job is going">
@@ -41,6 +51,18 @@ export function ProgressCard({ env }: { env: JobEnv }) {
           <StatusChip tone={chip.tone}>{chip.text}</StatusChip>
         </div>
         <p>{standingText(standing)}</p>
+        {changedBy ? (
+          <p className="bb-help">
+            Measured against the changed quote (version {job.versionNo}), approved
+            {changedBy.decidedAt ? ` ${formatDay(changedBy.decidedAt, env.timeZone)}` : ""}.
+          </p>
+        ) : null}
+        {waitingChange ? (
+          <p className="bb-help">
+            A change is waiting. Until your customer approves it, this is measured against version{" "}
+            {job.versionNo} of the quote.
+          </p>
+        ) : null}
         <ul className="bb-items" aria-label="Materials and extras so far">
           {[
             [

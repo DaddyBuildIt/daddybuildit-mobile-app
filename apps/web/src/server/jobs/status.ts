@@ -3,6 +3,8 @@ import type { Db } from "@benchbook/db";
 import type { JobStatus, SettableJobStatus } from "@/lib/jobs";
 import { ApiError } from "@/server/api";
 import { recordEvent } from "@/server/events";
+import { lockQuote } from "@/server/quotes/sending";
+import { openChangeOf, refuseWhileOpen } from "./change-orders";
 import { jobNotFound, lockJob } from "./store";
 
 /**
@@ -18,6 +20,9 @@ import { jobNotFound, lockJob } from "./store";
  * - `closed` is NOT set here. Close-out (src/server/jobs/closeout.ts) makes it, and a
  *   closed job takes no more changes at all.
  * - Asking for the state a job is already in changes nothing and is not an error.
+ * - A job with a change waiting is not cancelled (409 `change_open` or
+ *   `change_waiting`): the maker drops the change first. Cancelling takes the
+ *   quote's lock before the job's, as every change does.
  */
 const ALLOWED: Record<JobStatus, SettableJobStatus[]> = {
   open: ["in_progress", "done", "cancelled"],
@@ -33,6 +38,13 @@ export async function setJobStatus(
   jobId: string,
   to: SettableJobStatus,
 ): Promise<{ from: JobStatus; changed: boolean }> {
+  if (to === "cancelled") {
+    const q = await tx.query<{ quote_id: string }>(
+      "select quote_id from app.jobs where id = $1 and org_id = $2",
+      [jobId, shopId],
+    );
+    if (q.rows[0]) await lockQuote(tx, shopId, q.rows[0].quote_id);
+  }
   const job = await lockJob(tx, shopId, jobId);
   if (!job) throw jobNotFound();
   if (job.status === to) return { from: job.status, changed: false };
@@ -45,6 +57,7 @@ export async function setJobStatus(
   if (!ALLOWED[job.status].includes(to)) {
     throw new ApiError(409, "not_allowed", "That change is not possible from where this job is.");
   }
+  if (to === "cancelled") refuseWhileOpen(await openChangeOf(tx, shopId, jobId), "cancel the job");
   await tx.query("update app.jobs set status = $3 where id = $1 and org_id = $2", [
     jobId,
     shopId,

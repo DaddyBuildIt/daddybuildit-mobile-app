@@ -2,7 +2,7 @@ import { z } from "zod";
 import { api, Reply } from "@/server/api";
 import { idOr404, notFound } from "@/server/ids";
 import { getQuoteDetail } from "@/server/quotes/store";
-import { linkUrl, sendQuote } from "@/server/quotes/sending";
+import { linkUrl, quoteHasJob, sendQuote } from "@/server/quotes/sending";
 
 export const dynamic = "force-dynamic";
 
@@ -24,6 +24,9 @@ export const dynamic = "force-dynamic";
  * 409: `already_sent`, `not_sendable`, `fingerprint_mismatch` (stored contents
  * do not match their fingerprint), `quote_changed` (not what was previewed),
  * `nothing_to_send` ($0.00). Another shop's quote is a plain 404.
+ *
+ * At the free plan's limit a new quote is refused (402 `plan_limit_reached`),
+ * but a change to a job that is already running still sends.
  */
 export const POST = api.post({
   auth: "shop",
@@ -35,6 +38,8 @@ export const POST = api.post({
   }),
   idempotency: "required",
   plan: "send_quote",
+  // A change to a job that is already running is not new work: never held back.
+  planExempt: (tx, shopId, params) => quoteHasJob(tx, shopId, params.id),
   handler: async ({ params, body, shop, run }) => {
     const id = idOr404(params.id, "quote");
     const out = await run(async (tx) => {

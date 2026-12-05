@@ -55,7 +55,7 @@ export interface DemoShop {
     timeEntryIds: string[];
     /** An entry that was corrected: it is marked replaced. */
     replacedEntryId: string;
-    /** The unsent version added by the change order. */
+    /** The unsent version of the job's open change order (the quote is a draft while it is). */
     changeOrderVersionId: string;
   };
   /** Closed jobs of the kind jobTypeId, each with a close-out. */
@@ -604,10 +604,15 @@ async function buildShop(db: Db, plan: ShopPlan): Promise<DemoShop> {
     );
     const changeVersionId = await addVersion(tx, plan.orgId, open.quoteId, changed);
     await tx.query(
-      "insert into app.change_orders (org_id, job_id, quote_id, quote_version_id, reason) values ($1, $2, $3, $4, 'Customer added crown moulding')",
-      [plan.orgId, open.jobId, open.quoteId, changeVersionId],
+      "insert into app.change_orders (org_id, job_id, quote_id, quote_version_id, previous_version_id, reason) values ($1, $2, $3, $4, $5, 'Customer added crown moulding')",
+      [plan.orgId, open.jobId, open.quoteId, changeVersionId, open.versionId],
     );
-    await tx.query("insert into app.events (org_id, name) values ($1, 'change_order_added')", [
+    // While a change is a draft, the quote is a draft too (as the app leaves it).
+    await tx.query("update app.quotes set status = 'draft' where org_id = $1 and id = $2", [
+      plan.orgId,
+      open.quoteId,
+    ]);
+    await tx.query("insert into app.events (org_id, name) values ($1, 'change_order_started')", [
       plan.orgId,
     ]);
     return { timeEntryIds: ids, replacedEntryId: wrongId, changeOrderVersionId: changeVersionId };

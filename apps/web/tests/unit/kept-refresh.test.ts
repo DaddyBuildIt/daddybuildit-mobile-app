@@ -160,6 +160,11 @@ describe("which calls change the kept jobs", () => {
     expect(changesKeptJobs("POST", "/api/v1/jobs/abc/status")).toBe(true);
     expect(changesKeptJobs("POST", "/api/v1/jobs/abc/close-out")).toBe(true);
   });
+  it("settling a quote by hand does, because it can approve a change to a job", () => {
+    expect(changesKeptJobs("POST", "/api/v1/quotes/abc/close")).toBe(true);
+    expect(changesKeptJobs("POST", "/api/v1/quotes/abc/send")).toBe(false);
+    expect(changesKeptJobs("POST", "/api/v1/jobs/abc/change-orders")).toBe(false);
+  });
   it("nothing else does", () => {
     expect(changesKeptJobs("GET", "/api/v1/jobs")).toBe(false);
     expect(changesKeptJobs("POST", "/api/v1/jobs/abc/deposit")).toBe(false);

@@ -4,6 +4,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { GET as numbersRoute } from "@/app/api/v1/numbers/route";
 import { POST as addKind } from "@/app/api/v1/job-types/route";
 import { POST as startJobRoute } from "@/app/api/v1/jobs/route";
+import { POST as startChangeRoute } from "@/app/api/v1/jobs/[id]/change-orders/route";
+import { POST as dropChangeRoute } from "@/app/api/v1/jobs/[id]/change-orders/[changeId]/drop/route";
 import { POST as closeOutRoute } from "@/app/api/v1/jobs/[id]/close-out/route";
 import { POST as depositRoute } from "@/app/api/v1/jobs/[id]/deposit/route";
 import { POST as addExpenseRoute } from "@/app/api/v1/jobs/[id]/expenses/route";
@@ -513,5 +515,96 @@ describe("GET /api/v1/numbers", () => {
       [jobId],
     );
     expect(Number(stored.rows[0]!.rate_cents)).toBe(7_104);
+  });
+});
+
+describe("a change to a job (a change order) and the shop's numbers", () => {
+  const quotes = async (token: string) => (await numbers(token, "all")).quotes;
+
+  /** Starts a change on the job; answers the change's id. */
+  async function startChange(token: string, jobId: string): Promise<string> {
+    const res = await call(startChangeRoute, `/api/v1/jobs/${jobId}/change-orders`, {
+      token,
+      params: ctx(jobId),
+      body: { reason: "Customer added a bench to match" },
+      headers: key(),
+    });
+    expect(res.status).toBe(201);
+    return (await json(res)).changeOrder.id;
+  }
+
+  /** Saves the change's draft with one more extra, then sends it. Answers the new price. */
+  async function sendDearer(token: string, quoteId: string, extraCents: number): Promise<number> {
+    const save = (expectedPriceCents: number) =>
+      call(putDraft, `/api/v1/quotes/${quoteId}/draft`, {
+        method: "PUT",
+        token,
+        params: ctx(quoteId),
+        body: {
+          ...worked("Table that changes"),
+          extras: [
+            { id: "e1", name: "Delivery", amountCents: 5000 },
+            { id: "e2", name: "Bench", amountCents: extraCents },
+          ],
+          expectedPriceCents,
+        },
+      });
+    let saved = await save(1);
+    expect(saved.status).toBe(409);
+    const price = (await json(saved)).current.priceCents as number;
+    saved = await save(price);
+    expect(saved.status).toBe(200);
+    const fp = (
+      await db.query<{ fingerprint: string }>(
+        "select fingerprint from app.quote_versions where quote_id = $1 order by version_no desc limit 1",
+        [quoteId],
+      )
+    ).rows[0]!.fingerprint;
+    const sent = await call(sendRoute, `/api/v1/quotes/${quoteId}/send`, {
+      token,
+      params: ctx(quoteId),
+      body: { fingerprint: fp },
+      headers: key(),
+    });
+    expect(sent.status).toBe(201);
+    return price;
+  }
+
+  it("keeps a quote with a job won, at the job's own price, while a change is written, sent, dropped or approved", async () => {
+    const token = await newShop("elm.numbers@example.com", "Elm Numbers Shop");
+    const quoteId = await sentQuote(token, "Table that changes", null);
+    await settle(token, quoteId, "approved");
+    const jobId = await startJob(token, quoteId);
+    const won = { won: 1, lost: 0, waiting: 0, waitingValueCents: 0, wonValueCents: 61_520 };
+    expect(await quotes(token)).toMatchObject(won);
+    const daysToYes = (await quotes(token)).medianDaysToYes;
+
+    // Being written: the quote itself is a draft again, but the work is still won.
+    const first = await startChange(token, jobId);
+    expect(await quotes(token)).toMatchObject(won);
+
+    // Sent and waiting for the customer: still won, and nothing is "waiting" twice.
+    const dearer = await sendDearer(token, quoteId, 20_000);
+    expect(dearer).toBeGreaterThan(61_520);
+    expect(await quotes(token)).toMatchObject(won);
+
+    // Dropped: the dropped version's price never counts.
+    const dropped = await call(
+      dropChangeRoute,
+      `/api/v1/jobs/${jobId}/change-orders/${first}/drop`,
+      { token, params: { id: jobId, changeId: first }, body: {}, headers: key() },
+    );
+    expect(dropped.status).toBe(200);
+    expect(await quotes(token)).toMatchObject(won);
+
+    // A second change, approved in person: the job moves, and so does the won value.
+    await startChange(token, jobId);
+    const agreed = await sendDearer(token, quoteId, 30_000);
+    await settle(token, quoteId, "approved");
+    expect(await quotes(token)).toMatchObject({ ...won, wonValueCents: agreed });
+    // The first yes is still the first yes.
+    expect((await quotes(token)).medianDaysToYes).toBe(daysToYes);
+    // Work booked reads the job's own version too.
+    expect((await numbers(token, "all")).workBooked.moneyToComeCents).toBe(agreed);
   });
 });

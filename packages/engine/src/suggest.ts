@@ -24,6 +24,12 @@ export interface ClosedJob {
   kind?: string;
   quotedMinutesByStage: StageMinutes;
   actualMinutesByStage: StageMinutes;
+  /**
+   * The maker's own estimate by stage, before any lesson from past jobs was applied
+   * (`rawEstimate`). When given, each ratio is actual / this estimate, and the quoted
+   * minutes are not used. Left out: the quoted minutes are the estimate (engine 1.1.0).
+   */
+  rawMinutesByStage?: StageMinutes;
 }
 
 export interface SuggestOptions {
@@ -38,22 +44,43 @@ export interface SuggestOptions {
   minMultiplier?: number;
   /** Highest multiplier offered. Up to 3 places. Default 3. */
   maxMultiplier?: number;
+  /**
+   * The multipliers in use now, by stage (a stage left out uses none, which is 1). Up to 3
+   * places, more than 0, at most 1,000. Used only to say whether a suggestion is worth
+   * offering (engine 1.1.0).
+   */
+  inUse?: Record<string, number>;
+  /**
+   * How close to the multiplier in use a suggestion must be to leave it alone, as a percent
+   * of the one in use. 0 to 100, up to 2 places. Default 5 (engine 1.1.0).
+   */
+  closeEnoughPercent?: number;
 }
 
 export interface StageSuggestion {
   stage: string;
   /** The multiplier to offer: the median, held between the limits, 3 places, half up. */
   multiplier: number;
-  /** The median of actual / quoted before the limits, 3 places, half up. */
+  /** The median of actual / estimate before the limits, 3 places, half up. */
   medianRatio: number;
   /** True when the median was outside the limits and was held to one of them. */
   clamped: boolean;
   /** Ids of the jobs behind it, in the order the jobs were given. */
   jobIds: string[];
-  /** Each job's actual / quoted for this stage, 3 places, in the same order as jobIds. */
+  /**
+   * Each job's actual / estimate for this stage (the estimate is rawMinutesByStage when
+   * given, else the quoted minutes), 3 places, in the same order as jobIds.
+   */
   ratios: number[];
   /** Jobs that quoted this stage but logged no time on it, so were left out, in the order given. */
   skippedJobIds: string[];
+  /** The multiplier in use now for the stage (1 when none). 3 places (engine 1.1.0). */
+  inUse: number;
+  /**
+   * False when the multiplier is within closeEnoughPercent of the one in use: the lesson in
+   * use (or none) still fits, so there is nothing to offer (engine 1.1.0).
+   */
+  worthOffering: boolean;
 }
 
 export interface StageWithTooFewJobs {
@@ -71,6 +98,7 @@ export interface SuggestResult {
   minJobs: number;
   minMultiplier: number;
   maxMultiplier: number;
+  closeEnoughPercent: number;
   /** Stages with enough jobs, in the order each stage first appears in the jobs. */
   suggestions: StageSuggestion[];
   /** Stages with fewer than minJobs jobs that quoted them and logged time. They get no suggestion. */
@@ -148,6 +176,27 @@ export function suggestMultipliers(
       "options.minMultiplier",
     );
   }
+  const closeEnough =
+    opts.closeEnoughPercent === undefined
+      ? 500n
+      : asOption(() => readDecimal(opts.closeEnoughPercent, "options.closeEnoughPercent", 2, 100));
+  const inUse = new Map<string, bigint>();
+  if (opts.inUse !== undefined) {
+    const m = asOption(() => requirePlainObject(opts.inUse, "options.inUse"));
+    for (const stage of Object.keys(m)) {
+      const value = asOption(() =>
+        readDecimal(m[stage], `options.inUse.${stage}`, P, MAX_MULTIPLIER),
+      );
+      if (value === 0n) {
+        throw new EngineError(
+          "INVALID_OPTION",
+          `options.inUse.${stage} must be more than 0.`,
+          `options.inUse.${stage}`,
+        );
+      }
+      inUse.set(stage, value);
+    }
+  }
 
   const jobs = jobsRaw.map((raw, i) => {
     const f = `closedJobs[${i}]`;
@@ -160,6 +209,10 @@ export function suggestMultipliers(
       kind: (j.kind ?? null) as string | null,
       quoted: readStageMinutes(j.quotedMinutesByStage, `${f}.quotedMinutesByStage`),
       actual: readStageMinutes(j.actualMinutesByStage, `${f}.actualMinutesByStage`),
+      raw:
+        j.rawMinutesByStage === undefined || j.rawMinutesByStage === null
+          ? null
+          : readStageMinutes(j.rawMinutesByStage, `${f}.rawMinutesByStage`),
     };
   });
   checkUniqueIds(
@@ -167,13 +220,16 @@ export function suggestMultipliers(
     "closedJobs",
   );
   const used = kind === null ? jobs : jobs.filter((j) => j.kind === kind);
+  const anyRaw = used.some((j) => j.raw !== null);
 
-  // Every stage a job quoted (more than 0 minutes), in first-appearance order. A job counts
-  // toward a stage only when it also logged time on it: no time logged most likely means the
-  // time was not recorded, and a ratio of 0 would pull the suggestion down. Those jobs are named.
+  // Every stage a job estimated (more than 0 minutes), in first-appearance order. The estimate
+  // is the maker's own, before any lesson (rawMinutesByStage), when given; else the quoted
+  // minutes. A job counts toward a stage only when it also logged time on it: no time logged
+  // most likely means the time was not recorded, and a ratio of 0 would pull the suggestion
+  // down. Those jobs are named.
   const byStage = new Map<string, { ratios: Ratio[]; skipped: string[] }>();
   for (const j of used) {
-    for (const [stage, q] of j.quoted) {
+    for (const [stage, q] of j.raw ?? j.quoted) {
       if (q === 0n) continue;
       const entry = byStage.get(stage) ?? { ratios: [], skipped: [] };
       const a = j.actual.get(stage) ?? 0n;
@@ -232,14 +288,24 @@ export function suggestMultipliers(
     const ratioTexts = sorted.map((r) => formatRatio(r.n, r.d, 3));
     const middle =
       sorted.length % 2 === 1 ? "the middle one" : "halfway between the two middle ones";
+    const current = inUse.get(stage) ?? 1000n;
+    // Close enough: |suggested - in use| <= in use x percent / 100 (thousandths and hundredths).
+    const gap = mult > current ? mult - current : current - mult;
+    const worthOffering = gap * 10_000n > current * closeEnough;
     working.push(
       step(
         `${stage} multiplier`,
-        `actual / quoted minutes on ${ratios.length} jobs (${jobIds.join(", ")}), smallest to largest: ${ratioTexts.join(", ")}; ${middle}` +
+        `actual / ${anyRaw ? "estimated (before any lesson)" : "quoted"} minutes on ${ratios.length} jobs (${jobIds.join(", ")}), smallest to largest: ${ratioTexts.join(", ")}; ${middle}` +
           (clamped
             ? ` is ${formatScaled(medianRounded, 3)}, held to the ${clamped} allowed, ${formatScaled(mult, 3)}`
             : "") +
-          skippedText,
+          skippedText +
+          (opts.inUse === undefined
+            ? ""
+            : `; in use now x ${formatScaled(current, 3)}, ` +
+              (worthOffering
+                ? `more than ${formatScaled(closeEnough, 2)}% away, so it is offered`
+                : `within ${formatScaled(closeEnough, 2)}%, so nothing is offered`)),
         `x ${formatScaled(mult, 3)}`,
       ),
     );
@@ -251,6 +317,8 @@ export function suggestMultipliers(
       jobIds,
       ratios: ratios.map((r) => scaledToNumber(roundDiv(r.n * 1000n, r.d), 3, "ratio")),
       skippedJobIds: [...skipped],
+      inUse: scaledToNumber(current, 3, "multiplier"),
+      worthOffering,
     });
   }
 
@@ -259,6 +327,7 @@ export function suggestMultipliers(
     minJobs: Number(minJobs),
     minMultiplier: scaledToNumber(minM, 3, "multiplier"),
     maxMultiplier: scaledToNumber(maxM, 3, "multiplier"),
+    closeEnoughPercent: scaledToNumber(closeEnough, 2, "percent"),
     suggestions,
     tooFewJobs,
     working,

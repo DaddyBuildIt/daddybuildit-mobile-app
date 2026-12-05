@@ -38,12 +38,11 @@ const COPY = `bb_restore_copy_${suffix}`;
 const LOGIN = `bb_restore_web_${suffix}`;
 
 /** Everything the check compares: each key is a list of plain lines, sorted. */
-type Snapshot = Record<string, string[]>;
 
 const USER_OBJECTS = `n.nspname not in ('pg_catalog', 'information_schema') and n.nspname not like 'pg\\_%'`;
 
 /** One query per kind of thing, each giving lines of text. */
-const LISTS: Record<string, string> = {
+const LISTS = {
   tables: `select n.nspname || '.' || c.relname || ' kind=' || c.relkind::text || ' owner=' || pg_get_userbyid(c.relowner)
              || ' comment=' || md5(coalesce(obj_description(c.oid, 'pg_class'), '')) as line
            from pg_class c join pg_namespace n on n.oid = c.relnamespace
@@ -95,15 +94,19 @@ const LISTS: Record<string, string> = {
   triggers: `select t.tgrelid::regclass::text || ' ' || t.tgname || ' ' || pg_get_triggerdef(t.oid) as line
            from pg_trigger t where not t.tgisinternal`,
   appliedMigrations: `select name || ' ' || checksum || ' ' || applied_at::text as line from bb_meta.applied_migrations`,
-};
+} satisfies Record<string, string>;
+
+type ListName = keyof typeof LISTS;
+type Snapshot = Record<ListName, string[]>;
+const LIST_NAMES = Object.keys(LISTS) as ListName[];
 
 const quote = (name: string) => `"${name.replaceAll('"', '""')}"`;
 
 /** Everything the check compares, read from one database. */
 async function snapshot(db: Db): Promise<{ lists: Snapshot; rows: Record<string, string> }> {
-  const lists: Snapshot = {};
-  for (const [key, sql] of Object.entries(LISTS)) {
-    const r = await db.query<{ line: string }>(sql);
+  const lists = {} as Snapshot;
+  for (const key of LIST_NAMES) {
+    const r = await db.query<{ line: string }>(LISTS[key]);
     lists[key] = r.rows.map((x) => x.line).sort();
   }
   // The rows of every table: how many, and a fingerprint of all of them.
@@ -271,8 +274,8 @@ describe.skipIf(!REAL_SERVER_URL)("a backup of the database restores whole", () 
       "schemaGrants",
       "functionGrants",
       "defaultGrants",
-    ]) {
-      expect(before.lists[key]!.length, key).toBeGreaterThan(0);
+    ] as const) {
+      expect(before.lists[key].length, key).toBeGreaterThan(0);
       expect(after.lists[key], key).toEqual(before.lists[key]);
     }
     for (const role of ["bb_app", "bb_public", "bb_auth"]) {

@@ -61,11 +61,19 @@ export function cleanKeptJobs(raw: unknown): KeptJobShape[] {
 
 /**
  * Does a call that worked change which jobs the phone should keep? Starting a
- * job, changing its state (status) and closing it out do. Nothing else here
- * changes the list (money, photos and entries leave a job's stages alone).
+ * job, changing its state (status) and closing it out do, and so does
+ * settling a quote by hand (it can approve a change to a job, which moves the
+ * job to the new version's stages). Nothing else here changes the list
+ * (money, photos and entries leave a job's stages alone, and so does writing
+ * or dropping a change that the customer has not approved).
  */
 export function changesKeptJobs(method: string, path: string): boolean {
   if (method !== "POST") return false;
   const clean = path.split("?")[0]!.replace(/\/+$/, "");
-  return clean === "/api/v1/jobs" || /^\/api\/v1\/jobs\/[^/]+\/(status|close-out)$/.test(clean);
+  return (
+    clean === "/api/v1/jobs" ||
+    /^\/api\/v1\/jobs\/[^/]+\/(status|close-out)$/.test(clean) ||
+    // Settling a quote by hand can approve a change, which moves its job to new stages.
+    /^\/api\/v1\/quotes\/[^/]+\/close$/.test(clean)
+  );
 }

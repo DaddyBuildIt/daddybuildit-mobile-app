@@ -1,3 +1,4 @@
+import type { ChangeOrderView } from "./change-orders";
 import type { CloseoutView, JobNumbers } from "./closeout";
 import { formatMinutes } from "./quotes";
 
@@ -68,6 +69,8 @@ export interface ExpenseView {
 export interface JobDetail {
   id: string;
   quoteId: string;
+  /** The quote version the job is measured against: the first approved one, or the newest approved change. */
+  versionNo: number;
   title: string;
   customerName: string | null;
   status: JobStatus;
@@ -96,6 +99,8 @@ export interface JobDetail {
   progress: JobNumbers | null;
   /** The frozen close-out of a closed job, else null. */
   closeout: CloseoutView | null;
+  /** Changes to the job on record, newest first. At most one is open (a draft or sent). */
+  changeOrders: ChangeOrderView[];
 }
 
 export interface JobListItem {

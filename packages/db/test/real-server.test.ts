@@ -20,6 +20,8 @@ import {
   one,
   REAL_SERVER_URL,
   realDatabaseUrl,
+  sendVersion,
+  startChange,
 } from "./helpers";
 
 /**
@@ -301,6 +303,127 @@ describe.skipIf(!REAL_SERVER_URL)("on a real Postgres server, with the web app's
         ]),
       ),
     ).toBe(1);
+  });
+
+  const jobState = (jobId: string, changeVersionId: string) =>
+    withUser(web, seed.shopA.ownerId, async (tx) => ({
+      jobVersion: (
+        await one<{ v: string }>(tx, "select quote_version_id as v from app.jobs where id = $1", [
+          jobId,
+        ])
+      ).v,
+      change: (
+        await one<{ status: string }>(
+          tx,
+          "select status from app.change_orders where quote_version_id = $1",
+          [changeVersionId],
+        )
+      ).status,
+      approvals: await count(
+        tx,
+        "select count(*) as n from app.approvals where quote_version_id = $1",
+        [changeVersionId],
+      ),
+      moves: await count(
+        tx,
+        "select count(*) as n from app.events where org_id = $1 and name = 'change_order_approved'",
+        [seed.shopA.orgId],
+      ),
+    }));
+
+  it("a change dropped while the customer approves it: the approval waits, then is refused, and the job keeps its version", async () => {
+    const { jobId, quoteId, versionId, changeOrderVersionId } = seed.shopA.openJob;
+    const sent = await withUser(web, seed.shopA.ownerId, (tx) =>
+      sendVersion(tx, changeOrderVersionId),
+    );
+    const locked = gate();
+    const go = gate();
+
+    // The shop: takes the quote's lock, then drops the change the way the app does.
+    const shop = withUser(web, seed.shopA.ownerId, async (tx) => {
+      await tx.query("select status from app.quotes where id = $1 for update", [quoteId]);
+      locked.open();
+      await go.opened;
+      await tx.query(
+        "update app.share_links set revoked_at = now() where quote_version_id = $1 and revoked_at is null",
+        [changeOrderVersionId],
+      );
+      await tx.query(
+        "update app.change_orders set status = 'dropped' where quote_version_id = $1",
+        [changeOrderVersionId],
+      );
+      await tx.query("update app.quotes set status = 'approved' where id = $1", [quoteId]);
+    });
+    await locked.opened;
+
+    // The customer, at the same moment, on another connection.
+    let settled = false;
+    const customer = withPublic(web, (tx) =>
+      one<{ status: string }>(tx, approveSql, approveArgs(sent.token, sent.fingerprint)),
+    ).finally(() => {
+      settled = true;
+    });
+    await untilSomeoneWaits();
+    expect(settled).toBe(false);
+
+    go.open();
+    await shop;
+    expect((await customer).status).toBe("not_found");
+    expect(await waiting()).toBe(0);
+    expect(await jobState(jobId, changeOrderVersionId)).toEqual({
+      jobVersion: versionId,
+      change: "dropped",
+      approvals: 0,
+      moves: 0,
+    });
+  });
+
+  it("two approvals of one change at the same moment: one approves and moves the job, the other waits and finds it done", async () => {
+    const { jobId } = seed.shopA.openJob;
+    const changeId = await withUser(web, seed.shopA.ownerId, (tx) => startChange(tx, jobId));
+    const sent = await withUser(web, seed.shopA.ownerId, (tx) => sendVersion(tx, changeId));
+    const approved = gate();
+    const go = gate();
+
+    // The first approval has written everything and its request has not finished yet.
+    const first = withPublic(web, async (tx) => {
+      const result = await one<{ status: string; approval_id: string }>(
+        tx,
+        approveSql,
+        approveArgs(sent.token, sent.fingerprint),
+      );
+      approved.open();
+      await go.opened;
+      return result;
+    });
+    await approved.opened;
+
+    // The second (a second tap, or a second phone), on another connection.
+    let settled = false;
+    const second = withPublic(web, (tx) =>
+      one<{ status: string; approval_id: string }>(
+        tx,
+        approveSql,
+        approveArgs(sent.token, sent.fingerprint),
+      ),
+    ).finally(() => {
+      settled = true;
+    });
+    await untilSomeoneWaits();
+    expect(settled).toBe(false);
+
+    go.open();
+    const [a, b] = [await first, await second];
+    expect(a.status).toBe("approved");
+    expect(b.status).toBe("already_approved");
+    expect(b.approval_id).toBe(a.approval_id);
+    expect(await waiting()).toBe(0);
+    expect(await jobState(jobId, changeId)).toEqual({
+      jobVersion: changeId,
+      change: "approved",
+      approvals: 1,
+      moves: 1,
+    });
   });
 
   it("a request that throws leaves its connection clean for the next one", async () => {

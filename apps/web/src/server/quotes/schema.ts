@@ -121,6 +121,21 @@ export const DraftBody = z.object({
       error: "Send the lessons applied as a list of line ids and numbers.",
     })
     .optional(),
+  /**
+   * For lines in `lessonsApplied`: the minutes the maker typed before the lesson. Kept so
+   * suggestions judge the maker's own estimate. Marks for other lines are dropped.
+   */
+  rawMinutes: z
+    .record(
+      lineId,
+      z
+        .number({ error: "The time must be a number of minutes." })
+        .int({ error: "The time must be a whole number of minutes." })
+        .min(0, { error: "The time cannot be below zero." })
+        .max(QUOTE_LIMITS.minutes, { error: "That is more time than a quote can hold." }),
+      { error: "Send the typed time as a list of line ids and minutes." },
+    )
+    .optional(),
   customerLines: z
     .array(CustomerLineBody, { error: "Send the lines as a list." })
     .max(QUOTE_LIMITS.customerLines, {

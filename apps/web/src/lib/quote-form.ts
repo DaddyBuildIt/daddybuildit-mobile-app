@@ -62,6 +62,11 @@ export interface DraftForm {
    * multiplier used. Saved with the draft, so it holds after a reload too.
    */
   lessonsApplied: Record<string, number>;
+  /**
+   * For each line in `lessonsApplied`, the minutes the maker had typed just before the lesson
+   * was applied. Saved with the draft so suggestions judge the maker's own estimate exactly.
+   */
+  rawMinutes: Record<string, number>;
 }
 
 export function newId(): string {
@@ -96,6 +101,7 @@ export function formFromDetail(d: QuoteDetail): DraftForm {
       unit: l.unit ?? "",
     })),
     lessonsApplied: { ...(input.lessonsApplied ?? {}) },
+    rawMinutes: { ...(input.rawMinutes ?? {}) },
   };
 }
 
@@ -260,6 +266,7 @@ export interface DraftPayload {
   depositPercent: number;
   customerLines: CustomerLine[];
   lessonsApplied: Record<string, number>;
+  rawMinutes: Record<string, number>;
 }
 
 export interface DraftReading {
@@ -388,6 +395,7 @@ export function readDraft(form: DraftForm, shopRateCents: number): DraftReading 
           depositPercent: deposit.value!,
           customerLines,
           lessonsApplied: appliedOnQuote(form),
+          rawMinutes: rawOnQuote(form),
         }
       : undefined,
   };
@@ -420,6 +428,12 @@ export function appliedOnQuote(form: Pick<DraftForm, "labour" | "lessonsApplied"
   return Object.fromEntries(Object.entries(form.lessonsApplied).filter(([id]) => ids.has(id)));
 }
 
+/** The typed minutes kept for lines that had the lessons applied and are still on the quote. */
+export function rawOnQuote(form: Pick<DraftForm, "labour" | "lessonsApplied" | "rawMinutes">) {
+  const applied = appliedOnQuote(form);
+  return Object.fromEntries(Object.entries(form.rawMinutes ?? {}).filter(([id]) => id in applied));
+}
+
 /**
  * The multipliers that can still be applied to this quote: only stages the quote has, only a
  * multiplier that is not 1 (it would change nothing), and only a stage with a line that has not
@@ -446,15 +460,23 @@ export function lessonsFor(
  * itself. A line that already had the lessons applied (it is in `applied`) is left exactly as
  * it is, so pressing the button twice, or after reopening a saved draft, cannot multiply twice.
  * `applied` comes back with the lines this call adjusted added (a line with no minutes yet is
- * not marked, so it can still get the lesson once it has some).
+ * not marked, so it can still get the lesson once it has some), and `raw` with the minutes each
+ * newly marked line had before (what the maker typed), so the maker's own estimate is kept
+ * exactly rather than divided back from a rounded number.
  */
 export function applyLessons(
   labour: readonly LabourRow[],
   multipliers: Record<string, number>,
   applied: Record<string, number> = {},
-): { labour: LabourRow[]; changes: LessonChange[]; applied: Record<string, number> } {
+  raw: Record<string, number> = {},
+): {
+  labour: LabourRow[];
+  changes: LessonChange[];
+  applied: Record<string, number>;
+  raw: Record<string, number>;
+} {
   const usable = lessonsFor(labour, multipliers, applied);
-  const unchanged = { labour: [...labour], changes: [], applied: { ...applied } };
+  const unchanged = { labour: [...labour], changes: [], applied: { ...applied }, raw: { ...raw } };
   if (Object.keys(usable).length === 0) return unchanged;
   const eligible = labour.filter((l) => !(l.id in applied));
   let adjusted: LabourRow[];
@@ -469,17 +491,21 @@ export function applyLessons(
   const byId = new Map(adjusted.map((l) => [l.id, l]));
   const changes: LessonChange[] = [];
   const marked = { ...applied };
+  const typed = { ...raw };
   const next = labour.map((before) => {
     const line = byId.get(before.id);
     if (!line) return before;
     const multiplier = usable[before.stage];
-    if (multiplier !== undefined && before.minutes > 0) marked[before.id] = multiplier;
+    if (multiplier !== undefined && before.minutes > 0) {
+      marked[before.id] = multiplier;
+      typed[before.id] = before.minutes;
+    }
     if (line.minutes !== before.minutes) {
       changes.push({ stage: line.stage, fromMinutes: before.minutes, toMinutes: line.minutes });
     }
     return line;
   });
-  return { labour: next, changes, applied: marked };
+  return { labour: next, changes, applied: marked, raw: typed };
 }
 
 export const describeChange = (c: LessonChange) =>

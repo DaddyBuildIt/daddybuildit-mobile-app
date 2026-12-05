@@ -16,13 +16,17 @@ export function buildInput(
     DraftBody,
     "materials" | "labour" | "extras" | "marginPercent" | "finalRounding" | "depositPercent"
   > &
-    Pick<Partial<DraftBody>, "lessonsApplied">,
+    Pick<Partial<DraftBody>, "lessonsApplied" | "rawMinutes">,
   shopRateCents: number,
 ): StoredQuoteInput {
   // Only lines still on the quote keep their mark, so a removed line leaves nothing behind.
   const ids = new Set(body.labour.map((l) => l.id));
   const lessonsApplied = Object.fromEntries(
     Object.entries(body.lessonsApplied ?? {}).filter(([id]) => ids.has(id)),
+  );
+  // The typed time is kept only for a line that still has its lesson mark.
+  const rawMinutes = Object.fromEntries(
+    Object.entries(body.rawMinutes ?? {}).filter(([id]) => id in lessonsApplied),
   );
   return {
     shopRateCents,
@@ -40,6 +44,7 @@ export function buildInput(
     finalRounding: body.finalRounding,
     depositPercent: body.depositPercent,
     ...(Object.keys(lessonsApplied).length > 0 ? { lessonsApplied } : {}),
+    ...(Object.keys(rawMinutes).length > 0 ? { rawMinutes } : {}),
   };
 }
 

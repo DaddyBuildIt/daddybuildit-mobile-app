@@ -111,7 +111,7 @@ export class BytesReply {
 const SERVER_ERROR = "Something went wrong on our side. Try again in a moment.";
 
 /**
- * Database errors in plain words. BB001 to BB004 are the database's own
+ * Database errors in plain words. BB001 to BB007 are the database's own
  * rules (packages/db/README.md, "Rules the database enforces").
  */
 export function dbErrorToApi(error: unknown): ApiError | null {
@@ -137,6 +137,24 @@ export function dbErrorToApi(error: unknown): ApiError | null {
         409,
         "time_entry_locked",
         "Time entries cannot be changed or deleted. Add a correcting entry instead.",
+      );
+    case "BB005":
+      return new ApiError(
+        409,
+        "change_dropped",
+        "This change to the job was dropped, so it cannot have a link or be approved.",
+      );
+    case "BB006":
+      return new ApiError(
+        409,
+        "change_settled",
+        "This change to the job was already approved or dropped. Load the job again.",
+      );
+    case "BB007":
+      return new ApiError(
+        409,
+        "change_waiting",
+        "A change to this job is waiting. Send it and wait for your customer, or drop it, first.",
       );
     case "23505":
       return new ApiError(409, "already_exists", "That already exists.");
@@ -352,6 +370,16 @@ export interface RouteSpec<
    * are never refused. See src/server/plan.ts.
    */
   plan?: A extends "shop" ? GatedAction : never;
+  /**
+   * With `plan`: answers true when this call is not new work, so the limit
+   * leaves it alone. One use: sending a change to a job that is already
+   * running goes through the same route as sending a new quote, and a
+   * running job is never held back. Runs in the shop's own transaction,
+   * before the handler, and only when the limit would refuse.
+   */
+  planExempt?: A extends "shop"
+    ? (tx: Db, shopId: string, params: Out<P>) => Promise<boolean>
+    : never;
   /** Largest body accepted, in bytes. Default 16 KB. */
   maxBodyBytes?: number;
   /**
@@ -480,7 +508,12 @@ function define<
         const call = async (ctx: ShopContext) => {
           if (spec.plan) {
             const settings = planSettings(config, req.headers.get("cookie"));
-            if (await ctx.run((tx) => isRefused(tx, ctx.shop.id, settings))) {
+            const refused = await ctx.run(
+              async (tx) =>
+                (await isRefused(tx, ctx.shop.id, settings)) &&
+                !(await spec.planExempt?.(tx, ctx.shop.id, params as Out<P>)),
+            );
+            if (refused) {
               throw new ApiError(402, PLAN_LIMIT_CODE, PLAN_LIMIT_MESSAGE, undefined, undefined, {
                 action: spec.plan,
               });
@@ -661,7 +694,7 @@ export const api = {
   >(
     spec: Omit<
       RouteSpec<A, undefined, Q, P>,
-      "body" | "idempotency" | "maxBodyBytes" | "raw" | "plan"
+      "body" | "idempotency" | "maxBodyBytes" | "raw" | "plan" | "planExempt"
     >,
   ) => define("GET", spec as RouteSpec<A, undefined, Q, P>),
   post: <

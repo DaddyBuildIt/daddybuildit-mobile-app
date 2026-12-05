@@ -1,6 +1,6 @@
 import { formatCents } from "@benchbook/engine";
 import { notFound } from "next/navigation";
-import { QuotePaper } from "@/ui";
+import { ChangeSummary, QuotePaper } from "@/ui";
 import { formatDay, formatWithZone } from "@/lib/format-time";
 import { RECORDED_NOTE } from "@/lib/sending";
 import { readPublicQuote } from "@/server/public-quote";
@@ -21,6 +21,11 @@ function hostOf(link: string): string {
  * through the public database role. It never looks at who is signed in, so
  * it is the same for the maker, the customer and anyone they forward it to.
  * Every link that does not work gets the one not-found page (status 404).
+ *
+ * A change to a job the customer already approved shows the whole new quote,
+ * then what changed: the maker's reason, the price before, the new price and
+ * the difference. The job's deposit stays as it was, so none is shown or asked
+ * for again.
  */
 export default async function CustomerQuotePage({
   params,
@@ -33,38 +38,57 @@ export default async function CustomerQuotePage({
   // Times are shown in the shop's own time zone, with the zone named, so the
   // shop and the customer read the same clock wherever the customer is.
   const zone = quote.shopTimeZone;
+  const change = quote.change;
+  const what = change ? "change" : "quote";
 
   return (
     <div className="stack">
+      {change ? (
+        <p>
+          {quote.shopName} changed the quote for your job. Here is the whole new quote, then what
+          changed. Nothing changes until you approve it.
+        </p>
+      ) : null}
       <QuotePaper
         headingLevel={1}
         shopName={quote.shopName}
         title={quote.title}
         lines={quote.lines}
         totalCents={quote.totalCents}
-        depositCents={quote.depositCents}
+        depositCents={change ? 0 : quote.depositCents}
       />
+
+      {change ? (
+        <ChangeSummary
+          reason={change.reason}
+          earlierTotalCents={change.earlierTotalCents}
+          newTotalCents={quote.totalCents}
+        />
+      ) : null}
 
       {quote.approvedAt ? (
         <section className="bb-card" aria-labelledby="approved-heading">
           <h2 id="approved-heading">Approved</h2>
-          <p role="status">You approved this quote on {formatWithZone(quote.approvedAt, zone)}.</p>
+          <p role="status">
+            You approved this {what} on {formatWithZone(quote.approvedAt, zone)}.
+          </p>
         </section>
       ) : (
         <section className="bb-card" aria-labelledby="approve-heading">
-          <h2 id="approve-heading">Approve this quote</h2>
+          <h2 id="approve-heading">Approve this {what}</h2>
           <ApproveForm
             token={token}
             fingerprint={quote.fingerprint}
             wording={quote.approvalWording}
             recordedNote={RECORDED_NOTE}
             timeZone={zone}
+            what={what}
           />
           <p className="bb-help">This link works until {formatDay(quote.linkExpiresAt, zone)}.</p>
         </section>
       )}
 
-      {quote.paymentLink && quote.depositCents > 0 ? (
+      {!change && quote.paymentLink && quote.depositCents > 0 ? (
         <section className="bb-card" aria-labelledby="pay-heading">
           <h2 id="pay-heading">Paying the deposit</h2>
           <p>

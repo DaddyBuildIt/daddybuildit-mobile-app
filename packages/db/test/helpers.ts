@@ -3,7 +3,9 @@ import {
   createPgDb,
   createPgliteDb,
   migrate,
+  randomToken,
   seedDemo,
+  sha256Hex,
   type Db,
   type DbConnection,
   type DemoSeed,
@@ -286,4 +288,90 @@ export async function newerVersionRow(tx: Db, versionId: string): Promise<Record
   copy.version_no = Number(row.version_no) + 1;
   copy.sent_at = null;
   return copy;
+}
+
+/**
+ * Starts a change to a job the way the app does: a new unsent version copied
+ * from the job's version, its change order (open, from the job's version), and
+ * the quote back to draft. Run it as the shop (withUser). Returns the new version's id.
+ */
+export async function startChange(
+  tx: Db,
+  jobId: string,
+  reason = "Customer asked for more",
+): Promise<string> {
+  const job = await one<{ org_id: string; quote_id: string; quote_version_id: string }>(
+    tx,
+    "select org_id, quote_id, quote_version_id from app.jobs where id = $1",
+    [jobId],
+  );
+  const newest = await one<{ id: string }>(
+    tx,
+    "select id from app.quote_versions where quote_id = $1 order by version_no desc limit 1",
+    [job.quote_id],
+  );
+  const copy = await newerVersionRow(tx, newest.id);
+  await tx.query(insertRowSql("quote_versions"), [JSON.stringify(copy)]);
+  await tx.query(
+    `insert into app.change_orders (org_id, job_id, quote_id, quote_version_id, previous_version_id, reason)
+     values ($1, $2, $3, $4, $5, $6)`,
+    [job.org_id, jobId, job.quote_id, copy.id, job.quote_version_id, reason],
+  );
+  await tx.query("update app.quotes set status = 'draft' where id = $1", [job.quote_id]);
+  return String(copy.id);
+}
+
+/**
+ * Sends an unsent version the way the app does: freezes it, sets the quote to
+ * sent, writes the customer's copy (with a change's reason and earlier total,
+ * when it is a change) and makes a live link. Run it as the shop (withUser).
+ * Unlike the app, it leaves the links of other versions alone, so a test can
+ * try them.
+ */
+export async function sendVersion(
+  tx: Db,
+  versionId: string,
+): Promise<{ token: string; fingerprint: string }> {
+  const v = await one<{
+    org_id: string;
+    quote_id: string;
+    price_cents: number;
+    deposit_cents: number;
+    fingerprint: string;
+  }>(
+    tx,
+    "select org_id, quote_id, price_cents, deposit_cents, fingerprint from app.quote_versions where id = $1",
+    [versionId],
+  );
+  const change = await tx.query<{ reason: string; earlier: number }>(
+    `select co.reason, pv.price_cents as earlier
+       from app.change_orders co
+       join app.quote_versions pv on pv.org_id = co.org_id and pv.id = co.previous_version_id
+      where co.quote_version_id = $1`,
+    [versionId],
+  );
+  await tx.query("update app.quote_versions set sent_at = now() where id = $1", [versionId]);
+  await tx.query("update app.quotes set status = 'sent' where id = $1", [v.quote_id]);
+  await tx.query(
+    `insert into app.public_quotes (org_id, quote_version_id, shop_name, quote_title, lines,
+       total_cents, deposit_cents, consent_wording, fingerprint, change_reason, earlier_total_cents)
+     values ($1, $2, 'Demo shop', 'Demo quote', '[{"description": "Demo line"}]'::jsonb,
+       $3, $4, 'I accept this.', $5, $6, $7)`,
+    [
+      v.org_id,
+      versionId,
+      v.price_cents,
+      v.deposit_cents,
+      v.fingerprint,
+      change.rows[0]?.reason ?? null,
+      change.rows[0]?.earlier ?? null,
+    ],
+  );
+  const token = randomToken();
+  await tx.query(
+    `insert into app.share_links (org_id, quote_version_id, token_hash, expires_at)
+     values ($1, $2, $3, now() + interval '7 days')`,
+    [v.org_id, versionId, sha256Hex(token)],
+  );
+  return { token, fingerprint: v.fingerprint };
 }
