@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { ButtonLink, PageHeader } from "@/ui";
+import { ForgetOnArrival } from "../ForgetOnArrival";
 
 export const metadata: Metadata = { title: "Goodbye" };
 
@@ -7,6 +8,7 @@ export const metadata: Metadata = { title: "Goodbye" };
 export default function GoodbyePage() {
   return (
     <main id="main" tabIndex={-1} className="page">
+      <ForgetOnArrival />
       <PageHeader title="Your shop is deleted" subtitle="Thank you for trying Benchbook." />
       <div className="stack">
         <p>

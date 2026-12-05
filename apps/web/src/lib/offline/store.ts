@@ -8,9 +8,11 @@ import type { OutboxItem } from "./outbox-logic";
  */
 
 export const DB_NAME = "benchbook-offline";
-export const DB_VERSION = 1;
+export const DB_VERSION = 2;
 const OUTBOX = "outbox";
 const TIMERS = "timers";
+const PROFILE = "profile";
+const PROFILE_KEY = "me";
 
 export const STORE_UNAVAILABLE_MESSAGE =
   "This phone would not let us save. Stay on this screen until it sends.";
@@ -51,6 +53,10 @@ function open(): Promise<IDBDatabase> {
         }
         if (!db.objectStoreNames.contains(TIMERS)) {
           db.createObjectStore(TIMERS, { keyPath: "key" });
+        }
+        // Added in version 2: who is signed in on this phone, and the jobs they can time.
+        if (!db.objectStoreNames.contains(PROFILE)) {
+          db.createObjectStore(PROFILE, { keyPath: "key" });
         }
       };
       request.onsuccess = () => {
@@ -257,4 +263,60 @@ export async function stopTimerAtomically(
   );
   if (out) notifyOutboxChanged("added");
   return out;
+}
+
+// ---------------------------------------------------------------------------
+// Who this phone belongs to, and the jobs they can time (for the /timer page)
+// ---------------------------------------------------------------------------
+
+/** One job the timer page offers. Nothing but what is needed to start a timer. */
+export interface KeptJob {
+  id: string;
+  title: string;
+  stages: string[];
+}
+
+/**
+ * The one signed-in person this phone remembers for the timer page. There is
+ * only ever one row: saving a different person replaces it, and signing out
+ * removes it. The outbox and the timer are already kept per person and shop.
+ */
+export interface KeptProfile {
+  userId: string;
+  shopId: string;
+  /** Only to tell, with signal, that the person signed in now is this one. */
+  email: string;
+  jobs: KeptJob[];
+  savedAt: number;
+}
+
+export async function getProfile(): Promise<KeptProfile | null> {
+  const row = await inTransaction<(KeptProfile & { key: string }) | null>(
+    [PROFILE],
+    "readonly",
+    (tx, done) => {
+      request(tx.objectStore(PROFILE).get(PROFILE_KEY), (r) =>
+        done((r as (KeptProfile & { key: string }) | undefined) ?? null),
+      );
+    },
+  );
+  if (!row) return null;
+  const { key: _key, ...profile } = row;
+  void _key;
+  return profile;
+}
+
+export async function saveProfile(profile: KeptProfile): Promise<void> {
+  await inTransaction<void>([PROFILE], "readwrite", (tx) => {
+    tx.objectStore(PROFILE).put({ ...profile, key: PROFILE_KEY });
+  });
+  notifyOutboxChanged();
+}
+
+/** Sign-out: the phone forgets who it was and the job list. Waiting entries stay, under their owner's id. */
+export async function forgetProfile(): Promise<void> {
+  await inTransaction<void>([PROFILE], "readwrite", (tx) => {
+    tx.objectStore(PROFILE).delete(PROFILE_KEY);
+  });
+  notifyOutboxChanged();
 }

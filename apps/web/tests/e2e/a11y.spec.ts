@@ -1,4 +1,5 @@
 import { expect, test, ROUTES, seriousFindings, settle } from "./support";
+import { busyTimerPage } from "./timer-support";
 
 for (const scheme of ["light", "dark"] as const) {
   test.describe(`${scheme} mode`, () => {
@@ -12,6 +13,14 @@ for (const scheme of ["light", "dark"] as const) {
         expect(await seriousFindings(page)).toEqual([]);
       });
     }
+
+    test("the timer page with a job, a running timer and a waiting entry has no serious findings", async ({
+      page,
+      context,
+    }) => {
+      await busyTimerPage(page, context, `a11y${scheme}`);
+      expect(await seriousFindings(page)).toEqual([]);
+    });
 
     test("the kit with a sheet open has no serious findings", async ({ page }) => {
       await page.goto("/kit");

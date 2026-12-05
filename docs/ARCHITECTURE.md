@@ -151,6 +151,12 @@ The final table list and columns are in `packages/db/README.md`.
   entry are saved on the phone (IndexedDB) with their own id and sent once when
   the signal returns; the idempotency key stops duplicates. Time entries are
   only ever added, never merged. Building or sending a quote needs the server.
+  Opening the app with no signal lands on `/timer`, a page with no personal
+  data that a small hand-written service worker keeps on the phone, with the
+  running timer, the waiting entries and the short list of jobs saved on the
+  phone for the signed-in person. The worker keeps only that page, its hashed
+  files, the manifest and the icons, and never an API answer, an `/app` page or
+  a customer's page.
 - **Files** (receipt photos) go through a storage adapter: local disk in
   development, private object storage later.
 - **Events.** Usage is recorded in the app's own `events` table: a name, the

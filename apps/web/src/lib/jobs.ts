@@ -98,6 +98,8 @@ export interface JobListItem {
   priceCents: number;
   loggedMinutes: number;
   updatedAt: string;
+  /** The stage keys time can be logged on, in order. The timer page keeps them on the phone. */
+  stages: string[];
 }
 
 /** The Jobs list, grouped. `readyToWork` are jobs made but with no time logged yet. */

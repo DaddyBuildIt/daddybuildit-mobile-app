@@ -1,0 +1,23 @@
+/**
+ * Registers the service worker (public/sw.js). Called from exactly two places:
+ * the signed-in app (RememberJobs) and the /timer page. Never from the
+ * customer's quote page. It never throws: with no worker support, the app
+ * works as it always did.
+ */
+
+export const WORKER_URL = "/sw.js";
+
+/** Starts the worker and asks it to refresh what it keeps. `force` is for "the signal just came back". */
+export async function registerTimerWorker(options: { force?: boolean } = {}): Promise<void> {
+  try {
+    if (typeof navigator === "undefined" || !("serviceWorker" in navigator)) return;
+    const registration = await navigator.serviceWorker.register(WORKER_URL, { scope: "/" });
+    const ready = await navigator.serviceWorker.ready;
+    (registration.active ?? ready.active)?.postMessage({
+      type: "refresh",
+      force: options.force === true,
+    });
+  } catch {
+    // Not allowed here (private window, old browser): nothing is lost, the timer page just needs signal.
+  }
+}

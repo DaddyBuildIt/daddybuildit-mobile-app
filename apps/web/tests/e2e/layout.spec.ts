@@ -1,4 +1,5 @@
 import { expect, expectNoSidewaysScroll, test, ROUTES, settle } from "./support";
+import { busyTimerPage } from "./timer-support";
 
 test.describe("320px wide", () => {
   test.use({ viewport: { width: 320, height: 568 } });
@@ -11,6 +12,19 @@ test.describe("320px wide", () => {
     });
   }
 });
+
+for (const scheme of ["light", "dark"] as const) {
+  test.describe(`320px wide, timer page at its fullest, ${scheme} mode`, () => {
+    test.use({ viewport: { width: 320, height: 568 }, colorScheme: scheme });
+    test("a running timer and a waiting entry do not scroll sideways", async ({
+      page,
+      context,
+    }) => {
+      await busyTimerPage(page, context, `fit320${scheme}`);
+      await expectNoSidewaysScroll(page);
+    });
+  });
+}
 
 test.describe("bottom tabs", () => {
   test("move between the four screens and mark the current one", async ({ page, as }) => {

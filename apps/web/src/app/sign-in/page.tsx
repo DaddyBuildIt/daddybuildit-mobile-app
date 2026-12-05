@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { PageHeader } from "@/ui";
 import { safeNext } from "@/lib/safe-next";
 import { getSession } from "@/server/context";
+import { ForgetOnArrival } from "../ForgetOnArrival";
 import { SignInForm } from "./SignInForm";
 
 export const metadata: Metadata = { title: "Sign in" };
@@ -23,6 +24,7 @@ export default async function SignInPage({
         backHref="/"
         backLabel="Home"
       />
+      <ForgetOnArrival />
       <SignInForm next={next} />
     </main>
   );

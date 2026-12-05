@@ -21,14 +21,15 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - [x] 5. Sign-in (emailed one-time code), shops and members, request context
 - [x] 6. Shop rate, kinds of job, customers
 - [x] 7. Quotes: builder, versions, send, the customer's page, approval
-- [ ] 8. Jobs: timer with no signal, time entries, expenses, deposit marked, change orders
+- [x] 8. Jobs: timer with no signal, time entries, expenses, deposit marked
+      (change orders moved to slice 9b)
   - [x] 8a. On the phone: the outbox that saves with no signal and sends once,
         the running timer, the "waiting to send" note, receipt file storage
         (`apps/web/src/lib/offline/README.md` holds the contract for the routes)
   - [x] 8b. The job routes and screens that use them: start a job from an
         approved quote, the timer and time by hand, fixing an entry, expenses
         with receipt photos, the deposit marked by hand, and the job's state
-  - [ ] 8c. A timer page that opens with no signal (service worker)
+  - [x] 8c. A timer page that opens with no signal (service worker)
 - [ ] 9. Close-out, suggestions and change orders
   - [ ] 9a. Close out a job (quoted against actual, what each hour really
         paid) and the suggestions it gives for the next quote
@@ -78,9 +79,12 @@ web address, Stripe) needs his yes, because each costs money or an account.
 - The customer's link has its token in the web address, so the host's request
   logs will hold it. When hosting is chosen, keep `/q/` paths out of logs or
   treat those logs as private.
-- A timer survives a reload, but the app cannot open at all with no signal
-  (there is no service worker yet). A small timer page that opens with no
-  signal is slice 8c.
+- Done 2026-12-05 (slice 8c): the app opens with no signal on a small timer
+  page, kept on the phone by a service worker that keeps nothing personal.
+  Still open from that work: a person's unsent time entries stay on the phone
+  under their own id after they sign out (removing them would lose unsent
+  work), and the jobs kept for the timer page refresh only on load, when the
+  signal returns or when the app comes to the front.
 - Receipt photos: nothing limits how many photos a signed-in person can add
   (each up to 8 MB), and a photo added but never attached to an expense stays
   until someone removes it. Before going live: a cap for each shop and a

@@ -14,12 +14,39 @@ React in the core; the hooks are the only React.
 | `use-outbox.ts`   | `useOutbox({ userId, shopId })`: waiting, refused, online, sending, `flushNow()` |
 | `use-timer.ts`    | `useTimer({ userId, shopId })`: running, elapsedMinutes, start, stop, discard    |
 | `changes.ts`      | A tiny in-page signal so hooks notice a change made by another hook              |
+| `kept-jobs.ts`    | Pure: which jobs the phone keeps for the timer page (not closed, not cancelled)  |
+| `kept-sync.ts`    | `refreshKeptJobs`, `signOutAndForget`, `forgetThisPerson` (saves and forgets)    |
+| `register-worker` | `registerTimerWorker()`: starts `public/sw.js` (app and `/timer` only)           |
+| `NoSignalCard`    | The one wording of what works and what does not with no signal                   |
 
 Screens show the state with `SyncNote` from `@/ui`. Show
 `OfflineStoreUnavailable`'s message ("This phone would not let us save. Stay
 on this screen until it sends.") when `startTimer`, `stopTimer`, `addManualEntry`
 or `enqueue` reject with it. `startTimer` rejects with `TimerAlreadyRunning`
 when one is running: ask "Stop the running timer first?".
+
+## Opening the app with no signal (the `/timer` page)
+
+Database version 2 adds a `profile` store: one row, key `me`, holding who is
+signed in on this phone (`userId`, `shopId`, `email`) and the short list of jobs
+that can take time (`id`, `title`, `stages`). The `/timer` page reads only that
+row, the timer and the outbox. See `apps/web/README.md` for the worker.
+
+Two people on one phone:
+
+- The outbox and the timer were always kept per `userId` and shop, and `flush`
+  and the hooks only touch their own. Nothing of another person is shown or sent.
+- Found: nothing was ever removed at sign-out, so one person's waiting entries
+  and running timer stay in IndexedDB under their id. That is on purpose (their
+  unsent time must not be lost), so signing out first sends what is waiting if
+  there is signal. What stays is only what could not be sent.
+- Closed: the `profile` row is replaced when another person opens the app,
+  removed on Sign out, on the sign-in page and the goodbye page, and when the
+  server answers 401 or answers for another email. The timer page shows no job,
+  entry or timer for a person it does not hold a profile for.
+- Not closed: entries a signed-out person could not send stay on the phone under
+  their id until they sign in again on it. A shop that was deleted leaves its
+  waiting entries behind in the same way; they are refused if ever sent.
 
 ## How an item is sent
 
