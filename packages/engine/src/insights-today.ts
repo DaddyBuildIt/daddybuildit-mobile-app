@@ -5,6 +5,7 @@ import {
   type ClosedJobFigures,
   type VersusRate,
 } from "./insights";
+import { computeNearQuoted, type NearQuotedResult, type WatchedJob } from "./insights-watch";
 import {
   readCents,
   readWhole,
@@ -106,6 +107,86 @@ export function computeFollowUps(input: {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Changes to a job that wait on the customer
+// ---------------------------------------------------------------------------
+
+export interface WaitingChange {
+  /** The job the change is to. */
+  jobId: string;
+  /** The change order. */
+  id: string;
+  /** The change's new price minus the price the job is on, whole cents. Below zero for a lower price. */
+  differenceCents: number;
+  /** When the change was sent, milliseconds since 1970. */
+  sentAtMs: number;
+}
+
+export interface ChangeFollowUp {
+  id: string;
+  jobId: string;
+  differenceCents: number;
+  /** Whole days since it was sent (a part of a day is dropped). */
+  daysWaiting: number;
+}
+
+export interface ChangeFollowUpsResult {
+  count: number;
+  /**
+   * What the late changes would add to (or take from) the jobs' prices, summed. This is
+   * never money waiting: the jobs are already won at the price they are on.
+   */
+  differenceCents: number;
+  /** Oldest first, then by id. */
+  changes: ChangeFollowUp[];
+}
+
+/**
+ * Changes to a job sent more than `FOLLOW_UP_AFTER_DAYS` whole days ago with no
+ * answer, oldest first: the same rule as a quote. Their money is a difference
+ * to a price the job already has, so it is kept apart from the money waiting.
+ */
+export function computeChangeFollowUps(input: {
+  changes: WaitingChange[];
+  nowMs: number;
+}): ChangeFollowUpsResult {
+  const o = requireObject(input, "input");
+  const now = readNow(o.nowMs);
+  const rows = requireArray(o.changes, "changes").map((raw, i) => {
+    const f = `changes[${i}]`;
+    const c = requireObject(raw, f);
+    const sent = c.sentAtMs;
+    if (typeof sent !== "number" || !Number.isSafeInteger(sent) || sent < 0) {
+      throw new EngineError("INVALID_INPUT", `${f}.sentAtMs must be a time in milliseconds.`, f);
+    }
+    if (typeof c.differenceCents !== "number" || !Number.isSafeInteger(c.differenceCents)) {
+      throw new EngineError("INVALID_INPUT", `${f}.differenceCents must be whole cents.`, f);
+    }
+    return {
+      id: requireString(c.id, `${f}.id`),
+      jobId: requireString(c.jobId, `${f}.jobId`),
+      differenceCents: c.differenceCents,
+      sentAtMs: sent,
+      days: wholeDays(now, sent),
+    };
+  });
+  const late = rows
+    .filter((c) => c.days > FOLLOW_UP_AFTER_DAYS)
+    .sort((a, b) => a.sentAtMs - b.sentAtMs || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  let total = 0n;
+  for (const c of late) total += BigInt(c.differenceCents);
+  return {
+    count: late.length,
+    differenceCents: toSafe(total, "change difference"),
+    changes: late.map((c) => ({
+      id: c.id,
+      jobId: c.jobId,
+      differenceCents: c.differenceCents,
+      daysWaiting: c.days,
+    })),
+  };
+}
+
 export interface ThisWeekInput {
   nowMs: number;
   /** Minutes of each time entry logged in the last 7 days. */
@@ -118,6 +199,10 @@ export interface ThisWeekInput {
   closedJobs: ClosedJobFigures[];
   /** The shop's current hourly rate, whole cents, or null when none is set. */
   shopRateCents: number | null;
+  /** Open and in-progress jobs, for those close to their quoted time. Left out means none. */
+  runningJobs?: WatchedJob[];
+  /** Changes to a job that are out with the customer. Left out means none. */
+  waitingChanges?: WaitingChange[];
 }
 
 export interface ThisWeekResult {
@@ -128,6 +213,13 @@ export interface ThisWeekResult {
   waiting: { count: number; valueCents: number };
   followUps: { count: number; valueCents: number };
   finished: { count: number; firstJobId: string | null };
+  /** Running jobs with a stage at NEAR_QUOTED_PERCENT of its quoted time or more, not yet over it. */
+  nearQuoted: { count: number; firstJobId: string | null };
+  /**
+   * Changes to a job out with the customer for more than FOLLOW_UP_AFTER_DAYS days. Their money
+   * is a difference to the job's price, never added to `waiting` or `followUps`.
+   */
+  changeFollowUps: { count: number; differenceCents: number; firstJobId: string | null };
   /**
    * What an hour paid over the jobs closed in the last 90 days, as the numbers
    * screen works it. Null until one job is closed in that time.
@@ -160,6 +252,13 @@ export function computeThisWeek(input: ThisWeekInput): ThisWeekResult {
     jobs: o.closedJobs as ClosedJobFigures[],
     shopRateCents: o.shopRateCents as number | null,
   });
+  const near: NearQuotedResult = computeNearQuoted({
+    jobs: (o.runningJobs as WatchedJob[] | undefined) ?? [],
+  });
+  const changes = computeChangeFollowUps({
+    changes: (o.waitingChanges as WaitingChange[] | undefined) ?? [],
+    nowMs: o.nowMs as number,
+  });
   const rate =
     o.shopRateCents === null || o.shopRateCents === undefined ? null : (o.shopRateCents as number);
   const hourPaidCents = closed.hourPaidCents;
@@ -169,6 +268,12 @@ export function computeThisWeek(input: ThisWeekInput): ThisWeekResult {
     waiting,
     followUps: { count: followUps.count, valueCents: followUps.valueCents },
     finished: { count: finished.length, firstJobId: finished[0] ?? null },
+    nearQuoted: { count: near.count, firstJobId: near.firstJobId },
+    changeFollowUps: {
+      count: changes.count,
+      differenceCents: changes.differenceCents,
+      firstJobId: changes.changes[0]?.jobId ?? null,
+    },
     hourPaid:
       closed.jobs === 0
         ? null

@@ -243,7 +243,13 @@ describe("GET /api/v1/numbers", () => {
       medianDaysToYes: null,
       byKind: [],
     });
-    expect(n.followUps).toEqual({ count: 0, valueCents: 0, quotes: [] });
+    expect(n.followUps).toEqual({
+      count: 0,
+      valueCents: 0,
+      quotes: [],
+      changes: [],
+      changesDifferenceCents: 0,
+    });
     expect(n.workBooked).toEqual({
       bookedMinutes: 0,
       bookedHours: 0,

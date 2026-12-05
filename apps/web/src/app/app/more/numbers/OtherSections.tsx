@@ -19,6 +19,13 @@ import { ButtonLink, Card, LinkList } from "@/ui";
 import { Figure, Figures } from "./Parts";
 import s from "./numbers.module.css";
 
+/** A change's difference to the job's price: "Adds $150.00", "Takes off $20.00" or "No change". */
+function changeDifferenceText(cents: number): string {
+  if (cents > 0) return `Adds ${formatCents(cents)}`;
+  if (cents < 0) return `Takes off ${formatCents(-cents)}`;
+  return "No change";
+}
+
 /** How quotes end: won, lost, waiting, the win rate, days to a yes and the value waiting. */
 export function QuotesSection({
   data,
@@ -137,6 +144,25 @@ export function QuotesSection({
               />
             </>
           )}
+          {followUps.changes.length > 0 ? (
+            <>
+              <p className={s.sentence}>
+                {countText(followUps.changes.length, "change has", "changes have")} gone more than{" "}
+                {FOLLOW_UP_AFTER_DAYS} days without an answer. The job is already yours at its
+                price, so this money is not counted as waiting. The one waiting longest is first.
+              </p>
+              <LinkList
+                label="Changes to jobs to follow up"
+                items={followUps.changes.map((c) => ({
+                  id: c.id,
+                  href: `/app/jobs/${c.jobId}`,
+                  label: c.title,
+                  detail: `Change to a job. ${c.customerName ?? "No customer"}. ${waitedText(c.daysWaiting)}.`,
+                  aside: <span>{changeDifferenceText(c.differenceCents)}</span>,
+                }))}
+              />
+            </>
+          ) : null}
         </div>
         <p className={s.sentence}>
           <Link href="/app/quotes">Open your quotes</Link>

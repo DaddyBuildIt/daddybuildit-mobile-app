@@ -1,15 +1,17 @@
 import "server-only";
 import type { Db } from "@benchbook/db";
 import {
+  computeChangeFollowUps,
   computeFollowUps,
   computeThisWeek,
   type ThisWeekResult,
   type WaitingQuote,
 } from "@benchbook/engine";
-import type { FollowUpView } from "@/lib/numbers";
+import type { ChangeFollowUpView, FollowUpView } from "@/lib/numbers";
 import { getShopRate } from "@/server/shop-rate";
 import { readFinishedJobIds } from "./booked";
 import { readClosedJobs } from "./closed-jobs";
+import { readRunningJobs, readWaitingChanges } from "./watch";
 
 /**
  * The week on Today, and the quotes to follow up. A few cheap queries: this
@@ -74,7 +76,23 @@ export async function followUpsFor(tx: Db, shopId: string, nowMs = Date.now()) {
     title: byId.get(q.id)?.title ?? "",
     customerName: byId.get(q.id)?.customerName ?? null,
   }));
-  return { count: result.count, valueCents: result.valueCents, quotes };
+  // A change to a job that waits is its own list. Its money is only the difference to the
+  // price the job is on, and is never part of the quotes' count or value.
+  const waitingChanges = await readWaitingChanges(tx, shopId);
+  const late = computeChangeFollowUps({ changes: waitingChanges, nowMs });
+  const changeById = new Map(waitingChanges.map((c) => [c.id, c]));
+  const changes: ChangeFollowUpView[] = late.changes.map((c) => ({
+    ...c,
+    title: changeById.get(c.id)?.title ?? "",
+    customerName: changeById.get(c.id)?.customerName ?? null,
+  }));
+  return {
+    count: result.count,
+    valueCents: result.valueCents,
+    quotes,
+    changes,
+    changesDifferenceCents: late.differenceCents,
+  };
 }
 
 /** What Today's strip shows. */
@@ -99,5 +117,7 @@ export async function thisWeek(
     finishedJobIds: await readFinishedJobIds(tx, shop.id),
     closedJobs: await readClosedJobs(tx, shop.id, shop.timeZone, HOUR_PAID_DAYS),
     shopRateCents: rate?.rateCents ?? null,
+    runningJobs: await readRunningJobs(tx, shop.id),
+    waitingChanges: await readWaitingChanges(tx, shop.id),
   });
 }

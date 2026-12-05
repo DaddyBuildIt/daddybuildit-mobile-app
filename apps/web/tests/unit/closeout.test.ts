@@ -5,6 +5,7 @@ import {
   jobStanding,
   listWords,
   moneyGapText,
+  nearStageText,
   multiplierText,
   perHourText,
   readMultiplier,
@@ -160,5 +161,46 @@ describe("reading a stored snapshot", () => {
     expect(readSnapshot({ ...good, closeout: {} })).toBeNull();
     expect(readSnapshot({ ...good, priceCents: "100" })).toBeNull();
     expect(readSnapshot("text")).toBeNull();
+  });
+});
+
+describe("a job getting close to its quoted time", () => {
+  // Quoted Design 60 and Milling 120 minutes. 80 percent of Milling is 96 minutes.
+  it("is close when a stage has used 80 percent, and names it", () => {
+    const s = jobStanding(gaps({ Design: 10, Milling: 102 }), true, true);
+    expect(s.state).toBe("close");
+    if (s.state !== "close") return;
+    // 102 x 100 / 120 = 85.
+    expect(s.near).toEqual([
+      { stage: "Milling", percent: 85, quotedMinutes: 120, actualMinutes: 102 },
+    ]);
+    expect(nearStageText(s.near[0]!)).toBe(
+      "Milling is at 85% of its quoted time (1 h 42 min of 2 h).",
+    );
+    expect(standingText(s)).toBe("Nothing is over the quote yet, but some time is close to it.");
+  });
+
+  it("is not close one minute under the line, and 96 minutes is exactly on it", () => {
+    expect(jobStanding(gaps({ Milling: 95 }), true, true).state).toBe("on_track");
+    expect(jobStanding(gaps({ Milling: 96 }), true, true).state).toBe("close");
+  });
+
+  it("keeps the over wording as it is at and past 100 percent", () => {
+    expect(jobStanding(gaps({ Milling: 120 }), true, true).state).toBe("close");
+    const over = jobStanding(gaps({ Milling: 121 }), true, true);
+    expect(over).toEqual({ state: "over", over: ["Milling"] });
+    expect(standingText(over)).toBe("Over the quote so far: Milling.");
+  });
+
+  it("still names a close stage on a job that is over somewhere else", () => {
+    const s = jobStanding(gaps({ Design: 70, Milling: 100 }), true, true);
+    expect(s.state).toBe("over");
+    expect(s.over).toEqual(["Design"]);
+    expect("near" in s && s.near?.map((n) => n.stage)).toEqual(["Milling"]);
+  });
+
+  it("says nothing about being close unless the job is still running", () => {
+    expect(jobStanding(gaps({ Milling: 102 }), true).state).toBe("on_track");
+    expect(jobStanding(gaps({ Milling: 102 }), true, false).state).toBe("on_track");
   });
 });

@@ -11,6 +11,8 @@ const week = (patch: Partial<ThisWeekResult> = {}): ThisWeekResult => ({
   waiting: { count: 3, valueCents: 184_560 },
   followUps: { count: 2, valueCents: 123_040 },
   finished: { count: 1, firstJobId: "job-1" },
+  nearQuoted: { count: 0, firstJobId: null },
+  changeFollowUps: { count: 0, differenceCents: 0, firstJobId: null },
   hourPaid: { jobs: 2, hourPaidCents: 11_668, versusShopRate: "above", shopRateCents: 7_104 },
   ...patch,
 });
@@ -41,6 +43,8 @@ describe("this week on Today", () => {
           waiting: { count: 0, valueCents: 0 },
           followUps: { count: 0, valueCents: 0 },
           finished: { count: 0, firstJobId: null },
+          nearQuoted: { count: 0, firstJobId: null },
+          changeFollowUps: { count: 0, differenceCents: 0, firstJobId: null },
           hourPaid: null,
         })}
       />,
@@ -65,6 +69,48 @@ describe("this week on Today", () => {
     );
     expect(screen.queryByText(/to follow up/)).toBeNull();
     expect(screen.queryByText(/waiting to be closed out/)).toBeNull();
+  });
+});
+
+describe("this week: jobs close to their time and changes that wait", () => {
+  it("shows the close jobs and the late changes only when there are some, each linked to the job", () => {
+    render(
+      <ThisWeek
+        week={week({
+          nearQuoted: { count: 2, firstJobId: "job-9" },
+          changeFollowUps: { count: 1, differenceCents: 15_000, firstJobId: "job-7" },
+        })}
+      />,
+    );
+    const list = screen.getByRole("list", { name: "This week" });
+    const near = within(list).getByRole("link", { name: /2 jobs close to their quoted time/ });
+    expect(near).toHaveAttribute("href", "/app/jobs/job-9");
+    const change = within(list).getByRole("link", { name: /1 change to a job to follow up/ });
+    expect(change).toHaveAttribute("href", "/app/jobs/job-7");
+    expect(change).toHaveTextContent("It would add $150.00 to the job price.");
+    // The change money is not the quotes' follow-up money.
+    expect(within(list).getByRole("link", { name: /2 quotes to follow up/ })).toHaveTextContent(
+      "$1,230.40",
+    );
+  });
+
+  it("says a job is close in the singular, and a lower price in words", () => {
+    render(
+      <ThisWeek
+        week={week({
+          nearQuoted: { count: 1, firstJobId: "job-9" },
+          changeFollowUps: { count: 1, differenceCents: -2_000, firstJobId: "job-7" },
+        })}
+      />,
+    );
+    expect(screen.getByRole("link", { name: /1 job close to its quoted time/ })).toBeVisible();
+    expect(screen.getByText(/would take \$20\.00 off the job price/)).toBeVisible();
+  });
+
+  it("leaves both out when there are none", () => {
+    render(<ThisWeek week={week()} />);
+    expect(screen.queryByText(/close to (its|their) quoted time/)).toBeNull();
+    expect(screen.queryByText(/change.* to a job to follow up/)).toBeNull();
   });
 });
 
@@ -98,6 +144,8 @@ describe("quotes to follow up on the numbers screen", () => {
               daysWaiting: 8,
             },
           ],
+          changes: [],
+          changesDifferenceCents: 0,
         }}
       />,
     );
@@ -107,12 +155,42 @@ describe("quotes to follow up on the numbers screen", () => {
     expect(row).toHaveTextContent("$250.00");
   });
 
+  it("lists a late change to a job under the quotes, labelled and linked to the job", () => {
+    render(
+      <QuotesSection
+        data={quotes}
+        period="90d"
+        followUps={{
+          count: 0,
+          valueCents: 0,
+          quotes: [],
+          changes: [
+            {
+              id: "c-1",
+              jobId: "job-5",
+              title: "Walnut table",
+              customerName: "Maple Street Dental",
+              differenceCents: 12_000,
+              daysWaiting: 6,
+            },
+          ],
+          changesDifferenceCents: 12_000,
+        }}
+      />,
+    );
+    const row = screen.getByRole("link", { name: /Walnut table/ });
+    expect(row).toHaveAttribute("href", "/app/jobs/job-5");
+    expect(row).toHaveTextContent("Change to a job. Maple Street Dental. Waited 6 days.");
+    expect(row).toHaveTextContent("Adds $120.00");
+    expect(screen.getByText(/not counted as waiting/)).toBeVisible();
+  });
+
   it("says plainly when none is late", () => {
     render(
       <QuotesSection
         data={quotes}
         period="90d"
-        followUps={{ count: 0, valueCents: 0, quotes: [] }}
+        followUps={{ count: 0, valueCents: 0, quotes: [], changes: [], changesDifferenceCents: 0 }}
       />,
     );
     expect(screen.getByText(/No quote has gone more than 5 days without an answer/)).toBeVisible();

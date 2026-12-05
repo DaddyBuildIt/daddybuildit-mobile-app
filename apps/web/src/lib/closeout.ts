@@ -1,5 +1,6 @@
 import {
   formatCents,
+  stageUse,
   type CloseoutResult,
   type JobCheckResult,
   type StageMinutes,
@@ -120,26 +121,66 @@ export function multiplierText(multiplier: number): string {
 // Is the job on track
 // ---------------------------------------------------------------------------
 
+/** A stage that has used at least 80 percent of its quoted time and is not past it. */
+export interface NearStageView {
+  stage: string;
+  percent: number;
+  quotedMinutes: number;
+  actualMinutes: number;
+}
+
 export type JobStanding =
   | { state: "no_time"; over: [] }
   | { state: "on_track"; over: [] }
-  | { state: "over"; over: string[] };
+  | { state: "close"; over: []; near: NearStageView[] }
+  | { state: "over"; over: string[]; near?: NearStageView[] };
 
 /**
  * Where the job stands against its quote so far, from the engine's gaps:
- * nothing logged, on track (nothing past what was quoted), or over (the stages
- * and costs that are). Spent time or money past the quote is "over", even
- * early in the job: it is already more than was allowed.
+ * nothing logged, on track (nothing past what was quoted), close (nothing is
+ * past the quote, but a stage has used 80 percent of its time or more), or
+ * over (the stages and costs that are). Spent time or money past the quote is
+ * "over", even early in the job: it is already more than was allowed.
+ *
+ * `running` is whether the job is still open or in progress. Only a running
+ * job is warned about a stage getting close; a finished one has nothing left to
+ * watch. A stage is close by the engine's own rule (`stageUse`), so the line
+ * (NEAR_QUOTED_PERCENT) lives in one place.
  */
-export function jobStanding(n: Pick<JobNumbers, "closeout">, hasSpent: boolean): JobStanding {
+export function jobStanding(
+  n: Pick<JobNumbers, "closeout">,
+  hasSpent: boolean,
+  running = false,
+): JobStanding {
   const c = n.closeout;
   const over: string[] = [];
   for (const s of c.stages) if (s.differenceMinutes > 0) over.push(s.stage);
   if (c.materialsGapCents > 0) over.push("materials");
   if (c.extrasGapCents > 0) over.push("extras");
-  if (over.length > 0) return { state: "over", over };
+  const near: NearStageView[] = [];
+  if (running) {
+    for (const s of c.stages) {
+      const use = stageUse(s.quotedMinutes, s.actualMinutes);
+      if (use.near && use.percent !== null) {
+        near.push({
+          stage: s.stage,
+          percent: use.percent,
+          quotedMinutes: s.quotedMinutes,
+          actualMinutes: s.actualMinutes,
+        });
+      }
+    }
+  }
+  if (over.length > 0)
+    return near.length > 0 ? { state: "over", over, near } : { state: "over", over };
+  if (near.length > 0) return { state: "close", over: [], near };
   if (c.totalActualMinutes === 0 && !hasSpent) return { state: "no_time", over: [] };
   return { state: "on_track", over: [] };
+}
+
+/** "Milling is at 85% of its quoted time (2 h 8 min of 2 h 30 min)." One sentence per stage. */
+export function nearStageText(n: NearStageView): string {
+  return `${n.stage} is at ${n.percent}% of its quoted time (${formatMinutes(n.actualMinutes)} of ${formatMinutes(n.quotedMinutes)}).`;
 }
 
 /** One list in plain words: "Milling", "Milling and materials", "Milling, materials and extras". */
@@ -154,6 +195,8 @@ export function standingText(standing: JobStanding): string {
       return "Nothing is logged yet, so there is nothing to compare.";
     case "on_track":
       return "On track. Nothing is over the quote so far.";
+    case "close":
+      return "Nothing is over the quote yet, but some time is close to it.";
     case "over":
       return `Over the quote so far: ${listWords(standing.over)}.`;
   }
