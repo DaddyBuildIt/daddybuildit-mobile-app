@@ -3,8 +3,11 @@ import { IDBFactory } from "fake-indexeddb";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { refreshKeptJobs, signOutAndForget } from "@/lib/offline/kept-sync";
 import { enqueue } from "@/lib/offline/outbox";
+import { forgetWorkerCopies } from "@/lib/offline/register-worker";
+import { startTimer } from "@/lib/offline/timer";
 import {
   closeStoreForTests,
+  getTimer,
   forgetProfile,
   getProfile,
   listItems,
@@ -101,5 +104,83 @@ describe("what the phone keeps for the timer page", () => {
     await forgetProfile();
     expect(await listItems({ userId: "user-b", shopId: "shop-2" })).toEqual([]);
     expect(await listItems({ userId: "user-a", shopId: "shop-1" })).toHaveLength(1);
+  });
+
+  describe("signing out with entries not yet sent", () => {
+    const waitingEntry = (userId: string, shopId: string) =>
+      enqueue({ userId, shopId, path: "/api/v1/jobs/j/time-entries", body: {} });
+    const noSignal = () => fetchMock.mockRejectedValue(new TypeError("offline"));
+
+    it("does not sign out and says how many wait, when the choice has not been made", async () => {
+      await saveProfile({ ...A, jobs: [], savedAt: 1 });
+      await waitingEntry("user-a", "shop-1");
+      await waitingEntry("user-a", "shop-1");
+      noSignal();
+      expect(await signOutAndForget()).toMatchObject({ ok: false, waiting: 2 });
+      expect(fetchMock.mock.calls.map((c) => String(c[0]))).not.toContain("/api/v1/auth/sign-out");
+      expect(await getProfile()).not.toBeNull();
+      expect(await listItems({ userId: "user-a", shopId: "shop-1" })).toHaveLength(2);
+    });
+
+    it("sign out and delete: ends the session, then removes this person's entries, timer and profile", async () => {
+      await saveProfile({ ...A, jobs: [], savedAt: 1 });
+      await waitingEntry("user-a", "shop-1");
+      await startTimer({ userId: "user-a", shopId: "shop-1", jobId: "j", stage: "Design" });
+      await waitingEntry("user-b", "shop-2");
+      fetchMock.mockResolvedValue(answer(200, { signedOut: true }));
+      expect(await signOutAndForget({ deleteWaiting: true })).toEqual({ ok: true });
+      // The waiting entry is not sent on the way out.
+      expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/auth/sign-out"]);
+      expect(await getProfile()).toBeNull();
+      expect(await listItems({ userId: "user-a", shopId: "shop-1" })).toEqual([]);
+      expect(await getTimer("user-a", "shop-1")).toBeNull();
+      // Nobody else's entries are touched.
+      expect(await listItems({ userId: "user-b", shopId: "shop-2" })).toHaveLength(1);
+    });
+
+    it("a failed sign-out deletes nothing, even when the person chose to delete", async () => {
+      await saveProfile({ ...A, jobs: [], savedAt: 1 });
+      await waitingEntry("user-a", "shop-1");
+      fetchMock.mockResolvedValue(answer(500, { error: { code: "x", message: "Try again." } }));
+      expect(await signOutAndForget({ deleteWaiting: true })).toEqual({
+        ok: false,
+        message: "Try again.",
+      });
+      expect(await getProfile()).not.toBeNull();
+      expect(await listItems({ userId: "user-a", shopId: "shop-1" })).toHaveLength(1);
+    });
+
+    it("works from the person's ids when the phone kept no profile", async () => {
+      await waitingEntry("user-a", "shop-1");
+      fetchMock.mockResolvedValue(answer(200, { signedOut: true }));
+      const person = { userId: "user-a", shopId: "shop-1" };
+      expect(await signOutAndForget({ deleteWaiting: true, person })).toEqual({ ok: true });
+      expect(await listItems(person)).toEqual([]);
+    });
+
+    it("a second person on the same phone finds nothing of the first person's, and sends nothing of it", async () => {
+      await saveProfile({ ...A, jobs: [], savedAt: 1 });
+      await waitingEntry("user-a", "shop-1");
+      fetchMock.mockResolvedValue(answer(200, { signedOut: true }));
+      await signOutAndForget({ deleteWaiting: true });
+      fetchMock.mockClear();
+      fetchMock.mockResolvedValue(answer(200, { jobs: { inProgress: [] } }));
+      expect(await refreshKeptJobs(B)).toBe("saved");
+      expect(await listItems({ userId: "user-b", shopId: "shop-2" })).toEqual([]);
+      expect(JSON.stringify(await getProfile())).not.toContain("user-a");
+      const { flush } = await import("@/lib/offline/outbox");
+      await flush({ userId: "user-b", shopId: "shop-2" });
+      expect(fetchMock.mock.calls.map((c) => String(c[0]))).toEqual(["/api/v1/jobs"]);
+    });
+  });
+
+  it("forgetting the worker's copies deletes every kept generation and nothing else", async () => {
+    const names = new Set(["benchbook-timer-v1-10", "benchbook-timer-v1-20", "other-site-cache"]);
+    vi.stubGlobal("caches", {
+      keys: async () => [...names],
+      delete: async (name: string) => names.delete(name),
+    });
+    await forgetWorkerCopies();
+    expect([...names]).toEqual(["other-site-cache"]);
   });
 });

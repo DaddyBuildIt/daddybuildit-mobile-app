@@ -432,6 +432,24 @@ describe("a new release", () => {
     expect(fake.asked.length).toBe(asked);
   });
 
+  it("deletes every kept generation when the app says the person signed out, and nothing else", async () => {
+    await install(fake);
+    const other = await fake.context.caches.open("someone-elses-cache");
+    await other.put("/x", new Response("x"));
+    expect([...fake.store.keys()].some((n) => n.startsWith("benchbook-timer-"))).toBe(true);
+    const done: Promise<unknown>[] = [];
+    fake.listeners.message!({
+      data: { type: "forget" },
+      waitUntil: (p: Promise<unknown>) => done.push(p),
+    });
+    await Promise.all(done);
+    expect([...fake.store.keys()]).toEqual(["someone-elses-cache"]);
+    // With no signal the timer page is no longer kept.
+    fake.offline = true;
+    const { res } = await ask(fake, "/timer", { mode: "navigate" });
+    expect(res!.type).toBe("error");
+  });
+
   it("removes caches of another version and incomplete generations when it activates", async () => {
     const old = await fake.context.caches.open("benchbook-timer-v0-1");
     await old.put("/timer", new Response("old"));

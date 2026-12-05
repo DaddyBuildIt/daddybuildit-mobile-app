@@ -58,3 +58,14 @@ export function cleanKeptJobs(raw: unknown): KeptJobShape[] {
     return job ? [job] : [];
   });
 }
+
+/**
+ * Does a call that worked change which jobs the phone should keep? Starting a
+ * job, changing its state (status) and closing it out do. Nothing else here
+ * changes the list (money, photos and entries leave a job's stages alone).
+ */
+export function changesKeptJobs(method: string, path: string): boolean {
+  if (method !== "POST") return false;
+  const clean = path.split("?")[0]!.replace(/\/+$/, "");
+  return clean === "/api/v1/jobs" || /^\/api\/v1\/jobs\/[^/]+\/(status|close-out)$/.test(clean);
+}

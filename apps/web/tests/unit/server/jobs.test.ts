@@ -23,6 +23,10 @@ import { POST as approveRoute } from "@/app/api/v1/public/quotes/approve/route";
 import { PUT as putRate } from "@/app/api/v1/shop-rate/route";
 import { POST as shops } from "@/app/api/v1/shops/route";
 import { MemoryRateLimiter, setRateLimiterForTests } from "@/server/rate-limit";
+import {
+  MAX_RECEIPT_PHOTOS_PER_JOB,
+  UNUSED_PHOTOS_PER_SWEEP,
+} from "@/server/storage/receipt-limits";
 import { setFileStoreForTests, type FileStore } from "@/server/storage/file-store";
 import { MAX_RECEIPT_BYTES } from "@/server/storage/images";
 import { call, signIn, startServer, stopServer } from "./harness";
@@ -1235,6 +1239,124 @@ describe("receipts", () => {
     const exact = new Uint8Array(MAX_RECEIPT_BYTES);
     exact.set(JPEG);
     expect((await upload(a, jobId, exact, "image/jpeg")).status).toBe(201);
+  });
+
+  describe("the limit per job and the clean-up of unused photos", () => {
+    /** Photos nobody attached, from earlier tests, are cleared so these counts are exact. */
+    const receipts = () => count("app.files where kind = 'receipt'");
+    async function clearLoose() {
+      const gone = await db.query<{ storage_path: string }>(
+        `delete from app.files where kind = 'receipt'
+          and id not in (select receipt_file_id from app.expenses where receipt_file_id is not null)
+          returning storage_path`,
+      );
+      for (const row of gone.rows) store.files.delete(row.storage_path);
+    }
+    const ageDays = (fileId: string, days: number) =>
+      db.query(
+        "update app.files set created_at = now() - ($2::int * interval '1 day') where id = $1",
+        [fileId, days],
+      );
+    const pathOf = async (fileId: string) =>
+      (
+        await db.query<{ storage_path: string }>(
+          "select storage_path from app.files where id = $1",
+          [fileId],
+        )
+      ).rows[0]?.storage_path;
+
+    it("refuses the photo after the limit with plain words, and keeps what is there", async () => {
+      await clearLoose();
+      const { jobId } = await aJob(a, "Limit table");
+      for (let i = 0; i < MAX_RECEIPT_PHOTOS_PER_JOB; i++) {
+        expect((await upload(a, jobId, PNG)).status).toBe(201);
+      }
+      const before = await snapshot();
+      const over = await upload(a, jobId, PNG);
+      expect(over.status).toBe(409);
+      expect((await json(over)).error).toEqual({
+        code: "receipt_limit",
+        message: `This job already has ${MAX_RECEIPT_PHOTOS_PER_JOB} receipt photos, which is the most we keep. Remove a photo you no longer need, then add this one.`,
+      });
+      expect(await snapshot()).toEqual(before);
+      // Attached photos count too, and taking one off the job makes room.
+      const photo = (
+        await db.query<{ id: string }>("select id from app.files where kind = 'receipt' limit 1")
+      ).rows[0]!.id;
+      const made = await json(await expense(a, jobId, lumber({ receiptFileId: photo })));
+      expect((await upload(a, jobId, PNG)).status).toBe(409);
+      const del = await call(
+        deleteExpenseRoute,
+        `/api/v1/jobs/${jobId}/expenses/${made.expense.id}`,
+        {
+          method: "DELETE",
+          token: a,
+          params: ctx(jobId, { expenseId: made.expense.id }),
+        },
+      );
+      expect(del.status).toBe(200);
+      expect((await upload(a, jobId, PNG)).status).toBe(201);
+    });
+
+    it("removes photos nobody attached once they are a day old, and only those", async () => {
+      await clearLoose();
+      const { jobId } = await aJob(a, "Clean-up table");
+      const unusedOld = (await json(await upload(a, jobId, PNG))).fileId as string;
+      const attachedOld = (await json(await upload(a, jobId, PNG))).fileId as string;
+      const unusedFresh = (await json(await upload(a, jobId, PNG))).fileId as string;
+      const unusedAlmost = (await json(await upload(a, jobId, PNG))).fileId as string;
+      expect((await expense(a, jobId, lumber({ receiptFileId: attachedOld }))).status).toBe(201);
+      await ageDays(unusedOld, 2);
+      await ageDays(attachedOld, 2);
+      await ageDays(unusedAlmost, 0);
+      await db.query(
+        "update app.files set created_at = now() - interval '23 hours' where id = $1",
+        [unusedAlmost],
+      );
+      const oldPath = (await pathOf(unusedOld))!;
+      expect(store.files.has(oldPath)).toBe(true);
+
+      expect((await upload(a, jobId, PNG)).status).toBe(201);
+      expect(await pathOf(unusedOld)).toBeUndefined();
+      expect(store.files.has(oldPath)).toBe(false);
+      for (const kept of [attachedOld, unusedFresh, unusedAlmost]) {
+        expect(await pathOf(kept), kept).toBeDefined();
+        expect(store.files.has((await pathOf(kept))!)).toBe(true);
+      }
+    });
+
+    it("clears old unused photos even when the answer is that the job is full", async () => {
+      await clearLoose();
+      const base = await receipts();
+      const { jobId } = await aJob(a, "Full and stale table");
+      const ids: string[] = [];
+      for (let i = 0; i < MAX_RECEIPT_PHOTOS_PER_JOB; i++) {
+        ids.push((await json(await upload(a, jobId, PNG))).fileId);
+      }
+      expect((await upload(a, jobId, PNG)).status).toBe(409);
+      for (const id of ids.slice(0, 5)) await ageDays(id, 3);
+      // The five old ones make room: this one is kept.
+      expect((await upload(a, jobId, PNG)).status).toBe(201);
+      expect((await receipts()) - base).toBe(MAX_RECEIPT_PHOTOS_PER_JOB - 4);
+      // And when the job is still full after a clean-up, the clean-up stays done.
+      for (let i = 0; i < 4; i++) await upload(a, jobId, PNG);
+      for (const id of ids.slice(5, 8)) await ageDays(id, 3);
+      for (let i = 0; i < 3; i++) expect((await upload(a, jobId, PNG)).status).toBe(201);
+      expect((await upload(a, jobId, PNG)).status).toBe(409);
+    });
+
+    it("removes a small batch at a time", async () => {
+      await clearLoose();
+      const base = await receipts();
+      const { jobId } = await aJob(a, "Batch table");
+      const total = UNUSED_PHOTOS_PER_SWEEP + 3;
+      const ids: string[] = [];
+      for (let i = 0; i < total; i++) ids.push((await json(await upload(a, jobId, PNG))).fileId);
+      expect(total).toBeLessThanOrEqual(MAX_RECEIPT_PHOTOS_PER_JOB);
+      for (const id of ids) await ageDays(id, 3);
+      expect((await upload(a, jobId, PNG)).status).toBe(201);
+      expect((await receipts()) - base).toBe(3 + 1);
+    });
   });
 
   it("keeps the wrapper's checks: signed in, from our own pages, JSON is not required", async () => {

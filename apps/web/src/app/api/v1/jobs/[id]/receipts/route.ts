@@ -19,7 +19,9 @@ export const dynamic = "force-dynamic";
  * goes in `receiptFileId` when the expense is saved.
  *
  * No Idempotency-Key: a retry after a lost answer adds a second, unused photo,
- * which is harmless; the clean-up for photos no expense uses is a later job.
+ * which is harmless: photos no expense uses are removed once they are a day
+ * old, when a photo is next added (`storage/receipt-limits.ts`). A job holds at
+ * most MAX_RECEIPT_PHOTOS_PER_JOB photos (409 `receipt_limit`, in plain words).
  * 409 on a closed or cancelled job; another shop's job is a plain 404.
  */
 export const POST = api.post({
