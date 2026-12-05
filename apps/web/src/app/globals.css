@@ -1,0 +1,155 @@
+@import "../ui/tokens.css";
+@import "../ui/ui.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-body);
+  font-size: 1.0625rem;
+  line-height: var(--leading);
+  padding-left: var(--gutter);
+  padding-right: var(--gutter-right);
+  overflow-x: clip;
+}
+
+/* Keeps page content out from under the phone's status bar when installed. */
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0 0 auto;
+  height: env(safe-area-inset-top, 0px);
+  background: var(--bg);
+  z-index: 40;
+}
+
+h1,
+h2,
+h3 {
+  font-family: var(--font-display);
+  line-height: 1.12;
+  margin: 0;
+  text-wrap: balance;
+  color: var(--ink);
+}
+h1 {
+  font-size: var(--text-xxl);
+  font-weight: 800;
+}
+h2 {
+  font-size: var(--text-xl);
+  font-weight: 800;
+}
+h3 {
+  font-size: var(--text-lg);
+  font-weight: 700;
+}
+p {
+  margin: 0;
+}
+
+a {
+  color: var(--accent-text);
+  font-weight: 700;
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.skip-link {
+  position: fixed;
+  left: 16px;
+  top: -100px;
+  z-index: 100;
+  background: var(--wood);
+  color: var(--wood-ink);
+  padding: 12px 18px;
+  border-radius: var(--radius-md);
+  font-weight: 800;
+}
+.skip-link:focus {
+  top: calc(env(safe-area-inset-top, 0px) + 8px);
+}
+
+.page {
+  max-width: 640px;
+  margin: 0 auto;
+  padding: var(--space-5) 0 var(--space-7);
+  display: grid;
+  gap: var(--space-5);
+}
+.page > * {
+  min-width: 0;
+}
+main:focus {
+  outline: none;
+}
+
+/* The signed-in area: content above a fixed bottom tab bar. */
+.app-shell main {
+  padding-bottom: calc(var(--tabs-h) + env(safe-area-inset-bottom, 0px) + var(--space-5));
+}
+
+.hero {
+  display: grid;
+  gap: var(--space-4);
+  padding-top: var(--space-5);
+}
+.brand {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  font-family: var(--font-display);
+  font-weight: 800;
+  font-size: 1.4rem;
+}
+.brand svg {
+  width: 40px;
+  height: 40px;
+  flex: none;
+}
+.eyebrow {
+  font-size: 0.8rem;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-text);
+}
+.lede {
+  font-size: 1.15rem;
+  color: var(--muted);
+  max-width: 60ch;
+}
+.stack {
+  display: grid;
+  gap: var(--space-4);
+}
+.stack > * {
+  min-width: 0;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
